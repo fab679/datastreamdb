@@ -24,3 +24,5 @@ site/
 # Upstream Go checkout (reference only; never renamed or committed).
 dgraph-main/
 dgraph-main.zip
+# Fetched Dgraph docs snapshot (reference only; never committed).
+v25.4/
