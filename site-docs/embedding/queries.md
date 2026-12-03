@@ -358,8 +358,9 @@ nested child blocks are rejected.
   repeated paths in a cyclic graph matter.
 - Omit `depth` (or set `0`) with `loop: false` for unbounded expansion. The
   engine stops at the 1,000,000-edge query budget.
-- `$depth` and `$loop` variables parse, but embedded 0.2.1 does not expose query
-  variables; use literals. Standalone accepts them in the variables header.
+- Embedded APIs support scalar DQL query variables through parameter binding,
+  including the `depth` and `loop` arguments to `@recurse`. Standalone clients
+  can provide variables through the variables header.
 
 The `friend` predicate must be declared as `[uid]` (and `@reverse` if you need
 `~friend`).
@@ -531,7 +532,7 @@ DQL uses `geo` and stores GeoJSON geometries. GraphQL exposes them as:
 | DQL values | RDF literals in mutations; JSON output from queries |
 | GraphQL values | GraphQL scalar/object/list types from the user SDL |
 | Raw KV values | UTF-8 strings in bindings; arbitrary bytes in Rust |
-| Binary graph values | Not exposed in the 0.2.1 GraphQL/DQL envelope |
+| Binary graph values | Not exposed through the DQL or GraphQL query envelope |
 
 ## Errors
 
@@ -543,7 +544,7 @@ DQL uses `geo` and stores GeoJSON geometries. GraphQL exposes them as:
 GraphQL execution errors are returned inside the GraphQL response
 (`response.errors`), not as transport errors.
 
-## 0.2.1 boundaries
+## 0.3.0 boundaries
 
 - Single-node only; no Raft/zero/worker, ACL, or namespaces.
 - `dql_alter` is patch-style; desired-state diff/apply and explicit confirmed

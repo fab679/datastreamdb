@@ -1,4 +1,4 @@
-# Limitations (0.2.1)
+# Limitations (0.3.0)
 
 What is out of scope or has current constraints:
 

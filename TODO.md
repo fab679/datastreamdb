@@ -1,6 +1,8 @@
 # TODO - datastreamdb master plan
 
 Milestones for the full port. Crate-level checklists live in each `crates/*/TODO.md`.
+The post-M6 DQL-first, ontology, and vector proposal is tracked in
+[docs/DQL-ONTOLOGY-VECTOR-ROADMAP.md](docs/DQL-ONTOLOGY-VECTOR-ROADMAP.md).
 
 - [x] **M0 - Scaffold**: workspace, 28 crates, node+python bindings, C ABI skeleton, CI, docs. All green.
 - [x] **M1 - Embedded core**: hardened `datastreamdb-store` (atomic batches, range deletes, dir locking, close/drop semantics); `datastreamdb-core` typed KV + full envelope (ping/put/get/delete/scan/batch/flush) + graceful close; expanded conformance (isolation, churn, soak, config matrix); checked-in `datastreamdb.h` with C smoke passing; TS + Python bindings built and smoke-tested locally. Publishing deferred by decision (no registry releases yet).

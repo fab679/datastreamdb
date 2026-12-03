@@ -57,7 +57,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Embedded DQL and GraphQL:
+Embedded DQL (the recommended interface):
 
 ```rust
 db.dql_alter("name: string @index(exact) .\nfriend: [uid] @reverse .\ntype Person {\n name\n friend\n}")?;
@@ -66,22 +66,17 @@ _:b <name> "Bob" .
 _:a <friend> _:b .
 } }"#)?;
 let people = db.dql_query(r#"{ people(func: eq(name, "Ada")) { name friend { name } } }"#)?;
-
-db.set_graphql_schema("type Person { id: ID! name: String @search(by: [term]) }")?;
-let response = db.graphql(
-    "{ queryPerson { name } }",
-    None,
-    serde_json::json!({}),
-    &std::collections::HashMap::new(),
-)?;
 ```
 
-> **0.2.1 scope:** embedded instances support key/value operations plus DQL
-> relationship/pattern queries, DQL mutations, schema alters, and GraphQL
-> queries/mutations/subscriptions. Embedded graph mode is single-node; use the
+> **0.3.0 scope:** embedded instances are schemaless by default and support
+> DQL queries and mutations, parameter binding, conditional upserts, schema
+> inspection and migrations, and exact vector search with opt-in persistent
+> HNSW. GraphQL remains a deprecated compatibility path during the transition;
+> removal is planned for the breaking 0.4 release. Embedded graph mode is
+> single-node; use the
 > standalone servers for clustering, ACL, and namespaces. See the
 > [embedded developer guide](https://fab679.github.io/datastreamdb/embedding/)
-> and [DQL & GraphQL examples](https://fab679.github.io/datastreamdb/embedding/queries/).
+> and [DQL examples](https://fab679.github.io/datastreamdb/embedding/queries/).
 
 TypeScript and Python quickstarts live in [`bindings/node`](bindings/node/README.md) and
 [`bindings/python`](bindings/python/README.md).

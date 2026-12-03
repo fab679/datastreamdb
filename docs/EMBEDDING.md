@@ -82,18 +82,30 @@ not part of the graph model and should not be used for graph records.
 | `flush` | `{"op":"flush"}` | `{ok:true}` |
 
 `scan` returns keys in order. `limit` defaults to 1000 and clamps to 100,000;
-there is no continuation cursor in 0.2.1. `batch` applies all puts/deletes
+there is currently no continuation cursor. `batch` applies all puts/deletes
 atomically. `delete` is idempotent. See `site-docs/embedding/key-value.md` for
 the value and key rules.
 
 ## Errors
 
-Errors are language-native; there is no JSON error envelope in 0.2.1.
+Direct operation methods keep idiomatic errors. Use `execute_result_json`
+when a host or agent needs a stable JSON result/error envelope:
+
+```json
+{"ok":true,"result":{"ok":true,"instance":"..."}}
+{"ok":false,"error":{"code":"bad_request","message":"..."}}
+```
+
+Error `code` values are stable: `bad_request`, `storage_error`, `query_error`,
+`schema_error`, `posting_error`, and `graphql_error`. The request's `op` still
+selects the operation; the envelope records its result without changing the
+existing `execute` API.
 
 - Rust: `Result<_, datastreamdb_core::CoreError>`.
 - TypeScript: thrown `Error`.
 - Python: `RuntimeError`.
-- C: non-zero status code plus `datastreamdb_last_error()`.
+- C: non-zero status code plus `datastreamdb_last_error()`, or use
+  `datastreamdb_execute_result` for engine errors encoded in JSON.
 
 C codes: `0` OK, `1` invalid argument/envelope, `2` config rejected, `3` engine
 failure, `4` caught panic. Panics never cross the FFI boundary.

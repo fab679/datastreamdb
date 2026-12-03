@@ -126,7 +126,12 @@ fn process_graph_inner(
             }
         } else {
             process_task_query(ctx, sg)?;
-            if parent.is_none() {
+            if parent.is_none()
+                && sg
+                    .src_func
+                    .as_ref()
+                    .is_none_or(|func| func.name != "similar_to")
+            {
                 let dest = sg.dest_uids.clone().unwrap_or_default().uids;
                 sg.uid_matrix = vec![ProtoList { uids: dest }];
             }
@@ -185,6 +190,30 @@ fn process_graph_inner(
                 lists.push(sg.dest_uids.clone().unwrap_or_default());
                 sg.dest_uids = Some(datastreamdb_algo::uidlist::intersect_sorted(&lists));
             }
+        }
+    }
+
+    if sg
+        .src_func
+        .as_ref()
+        .is_some_and(|func| func.name == "similar_to")
+    {
+        let selected = sg
+            .dest_uids
+            .as_ref()
+            .map_or_else(std::collections::HashSet::new, |uids| {
+                uids.uids.iter().copied().collect()
+            });
+        for row in &mut sg.uid_matrix {
+            row.uids.retain(|uid| selected.contains(uid));
+            if sg.vector_limit > 0 {
+                row.uids.truncate(sg.vector_limit);
+            }
+        }
+        if let Some(row) = sg.uid_matrix.first() {
+            let mut selected = row.uids.clone();
+            selected.sort_unstable();
+            sg.dest_uids = Some(ProtoList { uids: selected });
         }
     }
 
@@ -271,6 +300,19 @@ fn process_task_query(ctx: &ExecCtx<'_>, sg: &mut SubGraph) -> Result<()> {
     let result = datastreamdb_task::process_task(ctx.engine, &ctx.cache, query)?;
 
     sg.uid_matrix = result.uid_matrix;
+    sg.vector_scores = result
+        .vector_scores
+        .into_iter()
+        .map(|score| (score.uid, score.distance))
+        .collect();
+    sg.vector_limit = usize::try_from(
+        result
+            .vector_metrics
+            .get("requested_limit")
+            .copied()
+            .unwrap_or_default(),
+    )
+    .unwrap_or(usize::MAX);
     sg.value_matrix = result.value_matrix;
     sg.facets_matrix = result.facet_matrix;
     sg.counts = result.counts;
@@ -284,7 +326,16 @@ fn process_task_query(ctx: &ExecCtx<'_>, sg: &mut SubGraph) -> Result<()> {
         sg.counts = vec![0; sg.uid_matrix.len()];
     }
 
-    if result.intersect_dest {
+    if sg
+        .src_func
+        .as_ref()
+        .is_some_and(|func| func.name == "similar_to")
+    {
+        let ranked = sg.uid_matrix.first().cloned().unwrap_or_default();
+        let mut sorted = ranked.uids.clone();
+        sorted.sort_unstable();
+        sg.dest_uids = Some(ProtoList { uids: sorted });
+    } else if result.intersect_dest {
         sg.dest_uids = Some(datastreamdb_algo::uidlist::intersect_sorted(&sg.uid_matrix));
     } else {
         sg.dest_uids = Some(datastreamdb_algo::uidlist::merge_sorted(&sg.uid_matrix));

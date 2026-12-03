@@ -73,6 +73,10 @@ pub fn process_task(
         ..TaskResult::default()
     };
     src_fn.atype = typ;
+    if src_fn.fn_type == FuncType::SimilarTo {
+        state.handle_similar_to(&query, &src_fn, &mut out)?;
+        return Ok(out);
+    }
 
     let mut opts = ListOptions {
         read_ts: query.read_ts,

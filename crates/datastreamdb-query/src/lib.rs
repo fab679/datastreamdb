@@ -22,6 +22,7 @@ pub mod request;
 pub mod shortest;
 pub mod sort;
 pub mod subgraph;
+pub mod upsert;
 pub mod var_levels;
 pub mod vars;
 

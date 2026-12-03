@@ -17,7 +17,7 @@
 #![warn(missing_docs)]
 
 use datastreamdb_proto::PostingList;
-use datastreamdb_store::Backend;
+use datastreamdb_store::{Backend, WriteBatch};
 use prost::Message as _;
 
 use crate::errors::Result;
@@ -151,20 +151,62 @@ pub fn append_deltas(
         deltas: Vec::new(),
     });
     for (commit_ts, plist) in deltas {
-        let mut plist = plist.clone();
-        plist.commit_ts = *commit_ts;
-        match chain.deltas.iter_mut().find(|d| d.commit_ts == *commit_ts) {
-            Some(existing) => existing.plist = Some(plist),
-            None => chain.deltas.push(StoredDelta {
-                commit_ts: *commit_ts,
-                plist: Some(plist),
-            }),
-        }
+        append_delta_to_chain(&mut chain, *commit_ts, plist);
     }
     chain
         .deltas
         .sort_by_key(|delta| std::cmp::Reverse(delta.commit_ts));
     write_chain(backend, key, &chain)
+}
+
+/// Atomically appends deltas for multiple posting keys at one commit.
+///
+/// Callers must hold the engine commit mutex.
+///
+/// # Errors
+///
+/// Returns [`PostingError`](crate::PostingError) on backend failure.
+pub fn append_delta_batch(
+    backend: &dyn Backend,
+    deltas: &[(Vec<u8>, u64, PostingList)],
+) -> Result<()> {
+    if deltas.is_empty() {
+        return Ok(());
+    }
+    let mut batch = WriteBatch::new();
+    for (key, commit_ts, plist) in deltas {
+        if *commit_ts == 0 {
+            continue;
+        }
+        let mut chain = read_chain(backend, key)?.unwrap_or(StoredChain {
+            version: CHAIN_VERSION,
+            base: None,
+            deltas: Vec::new(),
+        });
+        append_delta_to_chain(&mut chain, *commit_ts, plist);
+        chain
+            .deltas
+            .sort_by_key(|delta| std::cmp::Reverse(delta.commit_ts));
+        batch.put(PARTITION, key, &chain.encode_vec());
+    }
+    backend.write_batch(&batch)?;
+    Ok(())
+}
+
+fn append_delta_to_chain(chain: &mut StoredChain, commit_ts: u64, plist: &PostingList) {
+    let mut plist = plist.clone();
+    plist.commit_ts = commit_ts;
+    match chain
+        .deltas
+        .iter_mut()
+        .find(|delta| delta.commit_ts == commit_ts)
+    {
+        Some(existing) => existing.plist = Some(plist),
+        None => chain.deltas.push(StoredDelta {
+            commit_ts,
+            plist: Some(plist),
+        }),
+    }
 }
 
 /// Replaces the chain under `key` with a rolled-up base.

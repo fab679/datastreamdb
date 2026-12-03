@@ -1,7 +1,8 @@
 # @datastreamdb/core
 
 Embedded graph database for Node.js. This package ships the Linux x64 (glibc)
-native addon for DataStreamDB 0.2.1, with DQL and GraphQL in-process.
+native addon for DataStreamDB 0.3.0, with DQL and legacy GraphQL in-process.
+GraphQL is deprecated for the 0.3 transition and planned for removal in 0.4.
 
 ```sh
 npm install @datastreamdb/core
@@ -14,7 +15,7 @@ Full developer guide: <https://fab679.github.io/datastreamdb/embedding/typescrip
 ```js
 import { Instance, version } from '@datastreamdb/core'
 
-console.log(version()) // "0.2.1"
+console.log(version()) // "0.3.0"
 
 const db = new Instance('{}') // isolated in-memory instance
 
@@ -27,6 +28,10 @@ db.dqlAlter(`
   }
 `)
 
+const schema = JSON.parse(db.dqlSchema())
+const plan = JSON.parse(db.dqlSchemaPlan('name: string @index(exact) .'))
+const migration = JSON.parse(db.dqlMigrate('001-base', 'name: string @index(exact) .'))
+
 db.dqlMutate(`
   { set {
       _:ada <name> "Ada" .
@@ -38,6 +43,11 @@ db.dqlMutate(`
 const result = JSON.parse(db.dqlQuery(`
   { people(func: eq(name, "Ada")) { name friend { name } } }
 `))
+
+const parameterized = JSON.parse(db.dqlQueryWithVariables(
+  'query find($name: string!) { q(func: eq(name, $name)) { name } }',
+  JSON.stringify({ name: 'Ada' }),
+))
 console.log(result)
 ```
 
@@ -54,6 +64,9 @@ const db = new Instance(JSON.stringify({
 until the first closes. `tenant` is a label, not an isolation boundary.
 
 ## GraphQL
+
+> Deprecated: use DQL for new applications. GraphQL is planned for removal in
+> 0.4.
 
 ```js
 db.setGraphqlSchema(`
@@ -90,9 +103,20 @@ Subscriptions are poll-based via `graphqlSubscribe`, `graphqlNext`, and
 | `new Instance(configJson)` | Open a memory or persistent instance. |
 | `id(): string` | Unique instance id. |
 | `backend(): string` | `"memory"` or `"fjall"`. |
+| `executeResult(request): string` | Run an operation with a stable JSON result/error envelope. |
 | `dqlAlter(schema)` | Apply additive/updating DQL schema. |
+| `dqlSchema(): string` | Return active schema metadata as JSON text. |
+| `dqlSchemaPlan(schema): string` | Preview schema additions/changes without applying them. |
+| `dqlSchemaDiff(schema): string` | Compare complete desired state; omitted definitions are reported as destructive. |
+| `dqlSchemaApplyDesired(schema, confirmChanges?): string` | Apply complete desired state; destructive changes require confirmation. |
+| `dqlDropPredicate(predicate, confirm?): void` | Drop one predicate and its data after explicit confirmation. |
+| `dqlDropType(typeName, confirm?): void` | Drop one type definition without deleting membership edges. |
+| `dqlMigrate(id, schema, confirmChanges?): string` | Apply an ordered, checksummed schema migration. |
+| `dqlMigrations(): string` | List applied migrations as JSON text. |
 | `dqlMutate(mutation): string` | Apply a DQL mutation; returns assigned uids as JSON. |
 | `dqlQuery(query): string` | Run a DQL query; returns JSON text. |
+| `dqlQueryWithVariables(query, variablesJson?): string` | Run DQL with scalar JSON variable bindings. |
+| `dqlUpsert(query, variablesJson?): string` | Execute a conditional DQL query/mutation upsert. |
 | `setGraphqlSchema(sdl)` | Install/replace the GraphQL schema. |
 | `graphql(query, variablesJson?, operation?, headersJson?): string` | Run GraphQL; returns JSON text. |
 | `graphqlSubscribe(query, variablesJson?, headersJson?, pollMs?): number` | Create a poll subscription. |
@@ -100,7 +124,7 @@ Subscriptions are poll-based via `graphqlSubscribe`, `graphqlNext`, and
 | `graphqlUnsubscribe(id): boolean` | Cancel a subscription. |
 
 The low-level `put`, `get`, `execute` (scan/batch), and `flush` methods remain
-available for raw storage, but graph applications should use DQL and GraphQL.
+available for raw storage, but graph applications should use DQL.
 See <https://fab679.github.io/datastreamdb/embedding/key-value/>.
 
 ## Build and test

@@ -154,11 +154,31 @@ impl SubGraph {
     /// Returns [`QueryError`] on encoding failure.
     #[allow(clippy::too_many_lines, reason = "exact port of Go preTraverse")]
     pub fn pre_traverse(&mut self, enc: &Encoder, uid: u64, node: &mut JsonNode) -> Result<()> {
+        if !self.vector_scores.is_empty()
+            && self
+                .children
+                .iter()
+                .any(|child| child.field_name() == "distance")
+        {
+            return Err(QueryError::Invalid(
+                "`distance` is reserved for similar_to result scores".to_owned(),
+            ));
+        }
         if self.params.ignore_reflex {
             if self.params.parent_ids.contains(&uid) {
                 return Ok(());
             }
             self.params.parent_ids.push(uid);
+        }
+        if let Some(distance) = self.vector_scores.get(&uid) {
+            Encoder::add_value(
+                node,
+                "distance",
+                &Val {
+                    tid: TypeId::Float,
+                    value: datastreamdb_types::Value::Float(*distance),
+                },
+            );
         }
 
         let mut invalid: Option<std::collections::HashSet<u64>> = None;

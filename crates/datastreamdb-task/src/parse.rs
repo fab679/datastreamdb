@@ -12,8 +12,8 @@ use datastreamdb_tok::tok::{Tokenizer, get_tokenizer};
 use datastreamdb_types::{TypeId, Val, Value};
 
 use crate::context::{
-    FN_BETWEEN, FN_EQ, FuncType, FunctionContext, convert_value, could_apply_aggregator_on,
-    needs_intersect, parse_func_type,
+    FN_BETWEEN, FN_EQ, FuncType, FunctionContext, VectorMetric, convert_value,
+    could_apply_aggregator_on, needs_intersect, parse_func_type,
 };
 use crate::errors::{Result, TaskError};
 
@@ -614,9 +614,123 @@ pub fn parse_src_fn(engine: &PostingEngine, query: &mut TaskQuery) -> Result<Fun
             check_root(query, &mut fc);
         }
         FuncType::SimilarTo => {
-            return Err(TaskError::Unsupported(
-                "similar_to (vector milestone)".to_owned(),
-            ));
+            let Some(src_func) = query.src_func.as_ref() else {
+                return Err(TaskError::Invalid("missing similar_to function".to_owned()));
+            };
+            if src_func.args.len() < 2 || src_func.args.len() % 2 != 0 {
+                return Err(TaskError::Invalid(
+                    "similar_to requires a result count, query vector, and optional key/value options"
+                        .to_owned(),
+                ));
+            }
+            let limit = src_func.args[0]
+                .parse::<usize>()
+                .ok()
+                .filter(|limit| (1..=1000).contains(limit))
+                .ok_or_else(|| {
+                    TaskError::Invalid("similar_to result count must be between 1 and 1000".into())
+                })?;
+            let vector = datastreamdb_types::parse_v_float(&src_func.args[1])
+                .map_err(|err| TaskError::Invalid(format!("invalid similar_to vector: {err}")))?;
+            if vector.is_empty() || vector.iter().any(|value| !value.is_finite()) {
+                return Err(TaskError::Invalid(
+                    "similar_to vector must be non-empty and finite".to_owned(),
+                ));
+            }
+            let definition = schema.get(&attr, false).ok_or_else(|| {
+                TaskError::Invalid(format!("vector predicate {attr:?} is not defined"))
+            })?;
+            if definition.value_type != datastreamdb_proto::ValType::Vfloat as i32 {
+                return Err(TaskError::Invalid(format!(
+                    "similar_to requires a float32vector predicate, got {attr:?}"
+                )));
+            }
+            let spec = definition
+                .index_specs
+                .iter()
+                .find(|spec| spec.name == "hnsw")
+                .ok_or_else(|| {
+                    TaskError::Invalid(format!("vector predicate {attr:?} requires an hnsw index"))
+                })?;
+            let option = |key: &str| {
+                spec.options
+                    .iter()
+                    .find(|option| option.key == key)
+                    .map(|option| option.value.as_str())
+            };
+            let dimension = option("dimension")
+                .and_then(|value| value.parse::<usize>().ok())
+                .ok_or_else(|| {
+                    TaskError::Invalid(format!("vector predicate {attr:?} has no valid dimension"))
+                })?;
+            if vector.len() != dimension {
+                return Err(TaskError::Invalid(format!(
+                    "similar_to vector requires {dimension} dimensions, got {}",
+                    vector.len()
+                )));
+            }
+            let metric = match option("metric").unwrap_or("cosine") {
+                "cosine" => VectorMetric::Cosine,
+                "dotproduct" => VectorMetric::DotProduct,
+                "euclidean" => VectorMetric::Euclidean,
+                other => {
+                    return Err(TaskError::Invalid(format!(
+                        "unsupported similar_to metric {other:?}"
+                    )));
+                }
+            };
+            let mut threshold = None;
+            let mut ef = None;
+            let mut idx = 2;
+            while idx < src_func.args.len() {
+                let key = src_func.args[idx].as_str();
+                let value = src_func.args[idx + 1].as_str();
+                match key {
+                    "distance_threshold" => {
+                        let parsed = value.parse::<f64>().map_err(|_| {
+                            TaskError::Invalid(
+                                "similar_to distance_threshold must be a finite number".to_owned(),
+                            )
+                        })?;
+                        if !parsed.is_finite() {
+                            return Err(TaskError::Invalid(
+                                "similar_to distance_threshold must be a finite number".to_owned(),
+                            ));
+                        }
+                        threshold = Some(parsed);
+                    }
+                    "ef" => {
+                        ef = Some(
+                            value
+                                .parse::<usize>()
+                                .ok()
+                                .filter(|ef| *ef > 0)
+                                .ok_or_else(|| {
+                                    TaskError::Invalid(
+                                        "similar_to ef must be a positive integer".to_owned(),
+                                    )
+                                })?,
+                        );
+                    }
+                    other => {
+                        return Err(TaskError::Invalid(format!(
+                            "unsupported similar_to option {other:?}"
+                        )));
+                    }
+                }
+                idx += 2;
+            }
+            if metric == VectorMetric::Cosine && vector.iter().all(|value| *value == 0.0) {
+                return Err(TaskError::Invalid(
+                    "cosine similar_to rejects zero vectors".to_owned(),
+                ));
+            }
+            fc.vector_query = vector;
+            fc.vector_limit = limit;
+            fc.vector_ef = ef;
+            fc.vector_metric = metric;
+            fc.vector_distance_threshold = threshold;
+            fc.n = 1;
         }
         FuncType::UidIn => {
             let Some(src_func) = query.src_func.clone() else {

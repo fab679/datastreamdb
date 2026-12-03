@@ -22,6 +22,8 @@ use std::{
     },
 };
 
+#[cfg(feature = "query")]
+use datastreamdb_query::request::uids_to_hex;
 #[cfg(feature = "fjall")]
 use datastreamdb_store::FjallBackend;
 use datastreamdb_store::{Backend, MemoryBackend};
@@ -84,6 +86,25 @@ pub enum CoreError {
     #[cfg(feature = "graphql")]
     #[error("graphql failed: {0}")]
     GraphQl(String),
+}
+
+impl CoreError {
+    /// Stable machine-readable error code.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::BadRequest(_) => "bad_request",
+            Self::Store(_) => "storage_error",
+            #[cfg(feature = "query")]
+            Self::Query(_) => "query_error",
+            #[cfg(feature = "query")]
+            Self::Schema(_) => "schema_error",
+            #[cfg(feature = "query")]
+            Self::Posting(_) => "posting_error",
+            #[cfg(feature = "graphql")]
+            Self::GraphQl(_) => "graphql_error",
+        }
+    }
 }
 
 /// Configuration for one [`Instance`]. Unknown fields are rejected.
@@ -299,6 +320,42 @@ impl Instance {
         self.graph()?.dql_query_json(text)
     }
 
+    /// Executes a DQL query with JSON scalar variables and returns JSON.
+    ///
+    /// Variable object keys may be written as `name` or `$name`; the DQL
+    /// declaration supplies each variable's type. String values are passed as
+    /// scalar values and are never interpolated into the query text.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CoreError::BadRequest`] for invalid variable values and
+    /// [`CoreError::Query`] on parse/execution failure.
+    #[cfg(feature = "query")]
+    pub fn dql_query_with_variables(
+        &self,
+        text: &str,
+        variables: &serde_json::Value,
+    ) -> Result<serde_json::Value, CoreError> {
+        let json = self
+            .graph()?
+            .dql_query_json_with_variables(text, variables)?;
+        serde_json::from_str(&json).map_err(|err| CoreError::Query(err.to_string()))
+    }
+
+    /// Executes a DQL query with JSON scalar variables and returns raw JSON.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CoreError`] on invalid variables, parse, or execution failure.
+    #[cfg(feature = "query")]
+    pub fn dql_query_json_with_variables(
+        &self,
+        text: &str,
+        variables: &serde_json::Value,
+    ) -> Result<String, CoreError> {
+        self.graph()?.dql_query_json_with_variables(text, variables)
+    }
+
     /// Applies a DQL set/delete mutation, returning assigned blank-node UIDs.
     ///
     /// # Errors
@@ -319,6 +376,41 @@ impl Instance {
         self.graph()?.dql_mutate_json(text)
     }
 
+    /// Executes a DQL upsert with scalar JSON variables.
+    ///
+    /// Query and DQL writes through the same instance are serialized during
+    /// execution. UID-variable references in mutation blocks are expanded;
+    /// value-variable references are not supported.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CoreError::Query`] on parse, condition, query, or mutation
+    /// failure, and [`CoreError::BadRequest`] for non-scalar variables.
+    #[cfg(feature = "query")]
+    pub fn dql_upsert(
+        &self,
+        text: &str,
+        variables: &serde_json::Value,
+    ) -> Result<HashMap<String, u64>, CoreError> {
+        self.graph()?.dql_upsert(text, variables)
+    }
+
+    /// Executes a DQL upsert and returns assigned blank-node UIDs as JSON.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CoreError`] on parse, query, or mutation failure.
+    #[cfg(feature = "query")]
+    pub fn dql_upsert_json(
+        &self,
+        text: &str,
+        variables: &serde_json::Value,
+    ) -> Result<String, CoreError> {
+        let assigned = self.dql_upsert(text, variables)?;
+        serde_json::to_string(&uids_to_hex(&assigned))
+            .map_err(|err| CoreError::Query(err.to_string()))
+    }
+
     /// Applies additive/updating DQL schema text.
     ///
     /// # Errors
@@ -329,18 +421,168 @@ impl Instance {
         self.graph()?.dql_alter(schema_text)
     }
 
+    /// Returns the active predicates, types, indexes, and index-build state.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CoreError::BadRequest`] if graph support is disabled.
+    #[cfg(feature = "query")]
+    pub fn dql_schema(&self) -> Result<serde_json::Value, CoreError> {
+        Ok(self.graph()?.dql_schema())
+    }
+
+    /// Parses DQL schema text and previews its additions and changes.
+    ///
+    /// A schema plan never applies changes. Validation covers syntax and
+    /// protected built-in definitions, not index rebuild feasibility or
+    /// data-dependent failures. `requires_confirmation` is advisory;
+    /// [`Self::dql_alter`] does not enforce it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CoreError::Schema`] for invalid schema text.
+    #[cfg(feature = "query")]
+    pub fn dql_schema_plan(&self, schema_text: &str) -> Result<serde_json::Value, CoreError> {
+        self.graph()?.dql_schema_plan(schema_text)
+    }
+
+    /// Compares a complete desired DQL schema with the active schema.
+    ///
+    /// Omissions are reported as destructive drops, but diffing never changes
+    /// the database. A new database remains schemaless until the caller opts in
+    /// to `dql_alter` or desired-state application.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CoreError::Schema`] for invalid schema text.
+    #[cfg(feature = "query")]
+    pub fn dql_schema_diff(&self, schema_text: &str) -> Result<serde_json::Value, CoreError> {
+        self.graph()?.dql_schema_diff(schema_text)
+    }
+
+    /// Applies a complete desired DQL schema, including confirmed drops.
+    ///
+    /// This is opt-in and destructive: omitted predicates lose their data.
+    /// Use [`Self::dql_schema_diff`] first; changes to existing definitions or
+    /// omitted definitions require `confirm_changes=true`. `dql_alter` remains
+    /// patch-style and never drops omitted definitions.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CoreError::Schema`] for invalid schema or missing confirmation,
+    /// and [`CoreError::Posting`] when schema rebuild or drop fails.
+    #[cfg(feature = "query")]
+    pub fn dql_schema_apply_desired(
+        &self,
+        schema_text: &str,
+        confirm_changes: bool,
+    ) -> Result<serde_json::Value, CoreError> {
+        self.graph()?
+            .dql_schema_apply_desired(schema_text, confirm_changes)
+    }
+
+    /// Drops one predicate and all its data, requiring explicit confirmation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CoreError::Schema`] for unknown/protected predicates or
+    /// missing confirmation, and [`CoreError::Store`] on persistence failure.
+    #[cfg(feature = "query")]
+    pub fn dql_drop_predicate(&self, predicate: &str, confirm: bool) -> Result<(), CoreError> {
+        self.graph()?.dql_drop_predicate(predicate, confirm)
+    }
+
+    /// Drops one named DQL type definition, preserving `datastreamdb.type`
+    /// membership edges.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CoreError::Schema`] for unknown/protected types or missing
+    /// confirmation.
+    #[cfg(feature = "query")]
+    pub fn dql_drop_type(&self, type_name: &str, confirm: bool) -> Result<(), CoreError> {
+        self.graph()?.dql_drop_type(type_name, confirm)
+    }
+
+    /// Applies one ordered, checksummed DQL schema migration.
+    ///
+    /// Repeating an applied migration with identical text is a no-op; reusing
+    /// its ID with different text or applying IDs out of order is rejected.
+    /// Changes to existing definitions require `confirm_changes`. This records
+    /// migration history but does not provide rollback or transactional index
+    /// rebuilds.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CoreError::Schema`] when the ID, checksum, ordering,
+    /// confirmation, or DQL schema is invalid.
+    #[cfg(feature = "query")]
+    pub fn dql_migrate(
+        &self,
+        id: &str,
+        schema_text: &str,
+        confirm_changes: bool,
+    ) -> Result<serde_json::Value, CoreError> {
+        self.graph()?.dql_migrate(id, schema_text, confirm_changes)
+    }
+
+    /// Lists applied DQL migrations in application order.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CoreError::BadRequest`] if graph support is disabled.
+    #[cfg(feature = "query")]
+    pub fn dql_migrations(&self) -> Result<serde_json::Value, CoreError> {
+        Ok(self.graph()?.dql_migrations())
+    }
+
+    /// Returns an `{"ok":...}` JSON envelope for an operation request.
+    ///
+    /// Unlike [`Instance::execute`], operation failures are encoded as
+    /// `{"ok":false,"error":{"code":...,"message":...}}`, making this
+    /// suitable for clients that need stable machine-readable errors.
+    ///
+    /// # Errors
+    ///
+    /// Returns a JSON serialization error if the response cannot be encoded.
+    pub fn execute_result_json(
+        self: &Arc<Self>,
+        request: &str,
+    ) -> Result<String, serde_json::Error> {
+        let envelope = match self.execute(request) {
+            Ok(response) => serde_json::json!({
+                "ok": true,
+                "result": serde_json::from_str::<serde_json::Value>(&response)?,
+            }),
+            Err(error) => serde_json::json!({
+                "ok": false,
+                "error": {
+                    "code": error.code(),
+                    "message": error.to_string(),
+                },
+            }),
+        };
+        serde_json::to_string(&envelope)
+    }
+
     /// Installs/replaces the embedded GraphQL schema from original user SDL.
+    ///
+    /// GraphQL is legacy and planned for removal in 0.4. Use DQL schema APIs.
     ///
     /// # Errors
     ///
     /// Returns [`CoreError::GraphQl`] or [`CoreError::Schema`] on failure.
     #[cfg(feature = "graphql")]
+    #[deprecated(note = "GraphQL is legacy; use DQL schema APIs. Removal is planned for 0.4.")]
     pub fn set_graphql_schema(&self, sdl: &str) -> Result<(), CoreError> {
         self.graph()?.set_graphql_schema(sdl)
     }
 
     /// Original GraphQL SDL currently installed, if any.
+    ///
+    /// GraphQL is legacy and planned for removal in 0.4.
     #[cfg(feature = "graphql")]
+    #[deprecated(note = "GraphQL is legacy; use DQL schema APIs. Removal is planned for 0.4.")]
     #[must_use]
     pub fn graphql_schema(&self) -> Option<String> {
         self.graph.as_ref().and_then(|graph| graph.graphql_schema())
@@ -348,10 +590,13 @@ impl Instance {
 
     /// Executes a GraphQL query or mutation synchronously.
     ///
+    /// GraphQL is legacy and planned for removal in 0.4. Use DQL APIs.
+    ///
     /// # Errors
     ///
     /// Returns [`CoreError::GraphQl`] on schema/execution failure.
     #[cfg(feature = "graphql")]
+    #[deprecated(note = "GraphQL is legacy; use DQL APIs. Removal is planned for 0.4.")]
     pub fn graphql(
         &self,
         query: &str,
@@ -364,10 +609,13 @@ impl Instance {
 
     /// Async GraphQL query/mutation execution.
     ///
+    /// GraphQL is legacy and planned for removal in 0.4. Use DQL APIs.
+    ///
     /// # Errors
     ///
     /// Returns [`CoreError::GraphQl`] on schema/execution failure.
     #[cfg(feature = "graphql")]
+    #[deprecated(note = "GraphQL is legacy; use DQL APIs. Removal is planned for 0.4.")]
     pub async fn graphql_async(
         &self,
         query: &str,
@@ -382,11 +630,14 @@ impl Instance {
 
     /// Creates a poll-based GraphQL subscription.
     ///
+    /// GraphQL is legacy and planned for removal in 0.4.
+    ///
     /// # Errors
     ///
     /// Returns [`CoreError::GraphQl`] when no schema is installed or the
     /// operation is invalid.
     #[cfg(feature = "graphql")]
+    #[deprecated(note = "GraphQL is legacy; use DQL APIs. Removal is planned for 0.4.")]
     pub fn graphql_subscribe(
         self: &Arc<Self>,
         query: &str,
@@ -400,10 +651,13 @@ impl Instance {
 
     /// Polls a subscription by id, waiting up to `wait`.
     ///
+    /// GraphQL is legacy and planned for removal in 0.4.
+    ///
     /// # Errors
     ///
     /// Returns [`CoreError`] when the id is unknown or execution fails.
     #[cfg(feature = "graphql")]
+    #[deprecated(note = "GraphQL is legacy; use DQL APIs. Removal is planned for 0.4.")]
     pub fn graphql_next(
         self: &Arc<Self>,
         id: u64,
@@ -414,15 +668,19 @@ impl Instance {
 
     /// Polls a subscription and returns `{changed,closed,response?}` JSON.
     ///
+    /// GraphQL is legacy and planned for removal in 0.4.
+    ///
     /// # Errors
     ///
     /// Returns [`CoreError`] when the id is unknown or execution fails.
     #[cfg(feature = "graphql")]
+    #[deprecated(note = "GraphQL is legacy; use DQL APIs. Removal is planned for 0.4.")]
     pub fn graphql_next_json(
         self: &Arc<Self>,
         id: u64,
         wait: Duration,
     ) -> Result<String, CoreError> {
+        #[allow(deprecated)]
         let event = self.graphql_next(id, wait)?;
         let value = match event {
             SubscriptionEvent::Changed(response) => serde_json::json!({
@@ -439,7 +697,10 @@ impl Instance {
     }
 
     /// Cancels a subscription by id; returns whether it existed.
+    ///
+    /// GraphQL is legacy and planned for removal in 0.4.
     #[cfg(feature = "graphql")]
+    #[deprecated(note = "GraphQL is legacy; use DQL APIs. Removal is planned for 0.4.")]
     pub fn graphql_unsubscribe(self: &Arc<Self>, id: u64) -> bool {
         self.graph
             .as_ref()
@@ -455,6 +716,7 @@ impl Instance {
     ///
     /// Returns [`CoreError`] on malformed requests or storage failure.
     #[allow(clippy::too_many_lines, reason = "one match arm per envelope op")]
+    #[allow(deprecated, reason = "dispatches the legacy GraphQL request envelope")]
     pub fn execute(self: &Arc<Self>, request: &str) -> Result<String, CoreError> {
         self.executed.fetch_add(1, Ordering::Relaxed);
         let req: WireRequest =
@@ -513,8 +775,8 @@ impl Instance {
                 serde_json::json!({ "ok": true })
             }
             #[cfg(feature = "query")]
-            WireRequest::DqlQuery { query } => {
-                let data = self.dql_query(&query)?;
+            WireRequest::DqlQuery { query, variables } => {
+                let data = self.dql_query_with_variables(&query, &variables)?;
                 serde_json::json!({ "ok": true, "data": data })
             }
             #[cfg(feature = "query")]
@@ -525,10 +787,64 @@ impl Instance {
                 serde_json::json!({ "ok": true, "uids": uids })
             }
             #[cfg(feature = "query")]
+            WireRequest::DqlUpsert { query, variables } => {
+                let uids = self.dql_upsert_json(&query, &variables)?;
+                let uids: serde_json::Value =
+                    serde_json::from_str(&uids).map_err(|err| CoreError::Query(err.to_string()))?;
+                serde_json::json!({ "ok": true, "uids": uids })
+            }
+            #[cfg(feature = "query")]
             WireRequest::DqlAlter { schema } => {
                 self.dql_alter(&schema)?;
                 serde_json::json!({ "ok": true })
             }
+            #[cfg(feature = "query")]
+            WireRequest::DqlSchema => serde_json::json!({
+                "ok": true,
+                "schema": self.dql_schema()?,
+            }),
+            #[cfg(feature = "query")]
+            WireRequest::DqlSchemaPlan { schema } => serde_json::json!({
+                "ok": true,
+                "plan": self.dql_schema_plan(&schema)?,
+            }),
+            #[cfg(feature = "query")]
+            WireRequest::DqlSchemaDiff { schema } => serde_json::json!({
+                "ok": true,
+                "diff": self.dql_schema_diff(&schema)?,
+            }),
+            #[cfg(feature = "query")]
+            WireRequest::DqlSchemaApplyDesired {
+                schema,
+                confirm_changes,
+            } => serde_json::json!({
+                "ok": true,
+                "result": self.dql_schema_apply_desired(&schema, confirm_changes)?,
+            }),
+            #[cfg(feature = "query")]
+            WireRequest::DqlDropPredicate { predicate, confirm } => {
+                self.dql_drop_predicate(&predicate, confirm)?;
+                serde_json::json!({ "ok": true })
+            }
+            #[cfg(feature = "query")]
+            WireRequest::DqlDropType { type_name, confirm } => {
+                self.dql_drop_type(&type_name, confirm)?;
+                serde_json::json!({ "ok": true })
+            }
+            #[cfg(feature = "query")]
+            WireRequest::DqlMigrate {
+                id,
+                schema,
+                confirm_changes,
+            } => serde_json::json!({
+                "ok": true,
+                "migration": self.dql_migrate(&id, &schema, confirm_changes)?,
+            }),
+            #[cfg(feature = "query")]
+            WireRequest::DqlMigrations => serde_json::json!({
+                "ok": true,
+                "result": self.dql_migrations()?,
+            }),
             #[cfg(feature = "graphql")]
             WireRequest::SetGraphqlSchema { sdl } => {
                 self.set_graphql_schema(&sdl)?;
@@ -660,6 +976,9 @@ enum WireRequest {
     DqlQuery {
         /// DQL query text.
         query: String,
+        /// Scalar DQL variables, keyed by variable name.
+        #[serde(default)]
+        variables: serde_json::Value,
     },
     /// DQL set/delete mutation.
     #[cfg(feature = "query")]
@@ -667,12 +986,78 @@ enum WireRequest {
         /// DQL mutation text.
         query: String,
     },
+    /// DQL query with conditional mutation blocks.
+    #[cfg(feature = "query")]
+    DqlUpsert {
+        /// Upsert block text.
+        query: String,
+        /// Scalar variables for the query block.
+        #[serde(default)]
+        variables: serde_json::Value,
+    },
     /// Additive/updating DQL schema text.
     #[cfg(feature = "query")]
     DqlAlter {
         /// Schema text.
         schema: String,
     },
+    /// Inspect active DQL schema.
+    #[cfg(feature = "query")]
+    DqlSchema,
+    /// Validate and preview a DQL schema update.
+    #[cfg(feature = "query")]
+    DqlSchemaPlan {
+        /// Proposed schema text.
+        schema: String,
+    },
+    /// Compare complete desired schema and active schema.
+    #[cfg(feature = "query")]
+    DqlSchemaDiff {
+        /// Full desired schema text.
+        schema: String,
+    },
+    /// Apply complete desired schema, requiring explicit confirmation for
+    /// changes and drops.
+    #[cfg(feature = "query")]
+    DqlSchemaApplyDesired {
+        /// Full desired schema text.
+        schema: String,
+        /// Acknowledge destructive drops and changes.
+        #[serde(default)]
+        confirm_changes: bool,
+    },
+    /// Drop a predicate and its data.
+    #[cfg(feature = "query")]
+    DqlDropPredicate {
+        /// Unnamespaced predicate name.
+        predicate: String,
+        /// Explicit data-loss confirmation.
+        #[serde(default)]
+        confirm: bool,
+    },
+    /// Drop a type definition without deleting membership edges.
+    #[cfg(feature = "query")]
+    DqlDropType {
+        /// Unnamespaced type name.
+        type_name: String,
+        /// Explicit confirmation.
+        #[serde(default)]
+        confirm: bool,
+    },
+    /// Apply one ordered, checksummed DQL schema migration.
+    #[cfg(feature = "query")]
+    DqlMigrate {
+        /// Sortable migration identifier.
+        id: String,
+        /// DQL schema text.
+        schema: String,
+        /// Explicitly approve changes to existing schema definitions.
+        #[serde(default)]
+        confirm_changes: bool,
+    },
+    /// List applied DQL schema migrations.
+    #[cfg(feature = "query")]
+    DqlMigrations,
     /// Install/replace the embedded GraphQL schema.
     #[cfg(feature = "graphql")]
     SetGraphqlSchema {

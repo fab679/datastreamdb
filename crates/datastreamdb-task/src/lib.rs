@@ -13,12 +13,14 @@ pub mod errors;
 pub mod filter;
 pub mod geo_string;
 pub mod has;
+mod hnsw;
 pub mod parse;
 pub mod process;
 pub mod regex_match;
 pub mod scalar;
 pub mod uid;
 pub mod value;
+pub mod vector;
 
 pub use context::{
     FuncType, FunctionContext, QueryState, needs_index, needs_intersect, parse_func_type,

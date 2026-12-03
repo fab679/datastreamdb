@@ -4,8 +4,9 @@
 //!
 //! Delta from Go: the two-phase temp-Badger `rebuilder.Run` becomes a
 //! single scan-and-commit loop over the store (no temp database, no stream
-//! framework). Vector specs are rejected with
-//! [`PostingError::Unsupported`]. Callers install the new schema before
+//! framework). Vector search reads persisted vector postings directly, so
+//! vector index specifications do not require sidecar rebuilds. Callers
+//! install the new schema before
 //! [`IndexRebuild::build_indexes`] and the interim query schema from
 //! [`IndexRebuild::query_schema`] while a rebuild runs.
 
@@ -56,20 +57,6 @@ pub struct IndexRebuild {
 }
 
 impl IndexRebuild {
-    /// Rejects vector specs (deferred milestone).
-    fn check_no_vectors(&self) -> Result<()> {
-        let old_vectors = self
-            .old_schema
-            .as_ref()
-            .is_some_and(|schema| !schema.index_specs.is_empty());
-        if old_vectors || !self.current_schema.index_specs.is_empty() {
-            return Err(PostingError::Unsupported(
-                "vector index rebuild (vector milestone)".to_owned(),
-            ));
-        }
-        Ok(())
-    }
-
     /// Tokenizer diff between the old and new schema.
     fn tok_diff(&self) -> TokenizerDiff {
         let old = self.old_schema.clone().unwrap_or_default();
@@ -209,7 +196,6 @@ impl IndexRebuild {
     ///
     /// Returns [`PostingError`] on storage failure.
     pub fn drop_indexes(&self, engine: &std::sync::Arc<PostingEngine>) -> Result<()> {
-        self.check_no_vectors()?;
         let mut prefixes = Vec::new();
         let diff = self.tok_diff();
         if diff.op != IndexOp::Noop {
@@ -300,7 +286,6 @@ impl IndexRebuild {
     ///
     /// Returns [`PostingError`] on storage/schema/tokenizer failure.
     pub fn build_indexes(&self, engine: &std::sync::Arc<PostingEngine>) -> Result<()> {
-        self.check_no_vectors()?;
         self.rebuild_tok_index(engine)?;
         self.rebuild_reverse_edges(engine)?;
         self.rebuild_count_index(engine)

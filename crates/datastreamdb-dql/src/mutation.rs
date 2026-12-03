@@ -194,6 +194,7 @@ fn parse_upsert_block(it: &mut ItemIterator) -> Result<ApiRequest, DqlError> {
                     .errorf(format!("Expecting brace, found '{}'", item.val))
                     .into());
             }
+            query_text.push_str("query");
             query_text.push_str(&item.val);
             continue;
         }

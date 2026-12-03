@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.0
+
+DQL-first transition release:
+
+- Embedded instances remain schemaless by default; DQL schema inspection,
+  desired-state diffs and applies, confirmed drops, and ordered checksummed
+  migrations are available when applications want schema management.
+- DQL supports scalar query variables, conditional upserts, wildcard deletes,
+  and explicit facet replacement semantics across the embedded APIs.
+- Vector predicates support exact `similar_to` search and opt-in persistent
+  HNSW indexes, with mutation invalidation and backup/restore coverage.
+- Expanded Rust, Node, Python, and C APIs, examples, and beginner-oriented
+  documentation.
+- GraphQL remains a deprecated compatibility path for this transition release;
+  removal is planned for the breaking 0.4 release.
+
 ## 0.2.1
 
 Patch release:

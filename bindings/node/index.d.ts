@@ -32,6 +32,14 @@ export declare class Instance {
    */
   execute(request: string): string
   /**
+   * Executes a request and returns a stable JSON success/error envelope.
+   *
+   * # Errors
+   *
+   * Returns a JS error only if the result envelope cannot be serialized.
+   */
+  executeResult(request: string): string
+  /**
    * Raw key write into the default partition.
    *
    * # Errors
@@ -56,6 +64,80 @@ export declare class Instance {
    */
   dqlQuery(query: string): string
   /**
+   * Executes DQL with JSON scalar variables; object keys may omit `$`.
+   *
+   * # Errors
+   *
+   * Returns a JS error for invalid variables or query failure.
+   */
+  dqlQueryWithVariables(query: string, variablesJson?: string | undefined | null): string
+  /**
+   * Returns active DQL predicates, types, indexes, and build state as JSON.
+   *
+   * # Errors
+   *
+   * Returns a JS error when graph support is disabled or serialization fails.
+   */
+  dqlSchema(): string
+  /**
+   * Validates schema text and previews additions/changes without applying it.
+   *
+   * # Errors
+   *
+   * Returns a JS error when schema text cannot be parsed.
+   */
+  dqlSchemaPlan(schema: string): string
+  /**
+   * Compares the complete desired schema with the active schema.
+   *
+   * # Errors
+   *
+   * Returns a JS error for invalid schema text or serialization failures.
+   */
+  dqlSchemaDiff(schema: string): string
+  /**
+   * Applies a complete desired schema; omissions require explicit approval.
+   *
+   * # Errors
+   *
+   * Returns a JS error for invalid schema text, missing confirmation, or
+   * schema rebuild/storage failures.
+   */
+  dqlSchemaApplyDesired(schema: string, confirmChanges?: boolean | undefined | null): string
+  /**
+   * Drops a predicate and its data when `confirm` is true.
+   *
+   * # Errors
+   *
+   * Returns a JS error for missing confirmation, protected/unknown
+   * predicates, or storage failures.
+   */
+  dqlDropPredicate(predicate: string, confirm?: boolean | undefined | null): void
+  /**
+   * Drops a type definition when `confirm` is true, retaining membership edges.
+   *
+   * # Errors
+   *
+   * Returns a JS error for missing confirmation or protected/unknown types.
+   */
+  dqlDropType(typeName: string, confirm?: boolean | undefined | null): void
+  /**
+   * Applies an ordered, checksummed DQL schema migration.
+   *
+   * # Errors
+   *
+   * Returns a JS error for invalid IDs, ordering, checksums, approval, or schema.
+   */
+  dqlMigrate(id: string, schema: string, confirmChanges?: boolean | undefined | null): string
+  /**
+   * Lists applied DQL migrations as JSON.
+   *
+   * # Errors
+   *
+   * Returns a JS error when graph support is disabled or serialization fails.
+   */
+  dqlMigrations(): string
+  /**
    * Applies a DQL mutation and returns assigned UIDs as JSON.
    *
    * # Errors
@@ -63,6 +145,14 @@ export declare class Instance {
    * Returns a JS error on parse/execution failure.
    */
   dqlMutate(mutation: string): string
+  /**
+   * Executes a DQL upsert with optional scalar JSON query variables.
+   *
+   * # Errors
+   *
+   * Returns a JS error for invalid variables, conditions, or mutations.
+   */
+  dqlUpsert(query: string, variablesJson?: string | undefined | null): string
   /**
    * Applies additive/updating DQL schema text.
    *
@@ -73,16 +163,21 @@ export declare class Instance {
   dqlAlter(schema: string): void
   /**
    * Installs/replaces the embedded GraphQL schema from original SDL.
+   * @deprecated Use DQL schema APIs. GraphQL removal is planned for 0.4.
    *
    * # Errors
    *
    * Returns a JS error when the SDL is invalid or the schema cannot build.
    */
   setGraphqlSchema(sdl: string): void
-  /** Returns the installed GraphQL SDL, if any. */
+  /**
+   * Returns the installed GraphQL SDL, if any.
+   * @deprecated Use DQL schema APIs. GraphQL removal is planned for 0.4.
+   */
   graphqlSchema(): string | null
   /**
    * Executes a GraphQL query/mutation and returns JSON.
+   * @deprecated Use DQL APIs. GraphQL removal is planned for 0.4.
    *
    * # Errors
    *
@@ -91,6 +186,7 @@ export declare class Instance {
   graphql(query: string, variablesJson?: string | undefined | null, operation?: string | undefined | null, headersJson?: string | undefined | null): string
   /**
    * Async GraphQL query/mutation execution.
+   * @deprecated Use DQL APIs. GraphQL removal is planned for 0.4.
    *
    * # Errors
    *
@@ -99,6 +195,7 @@ export declare class Instance {
   graphqlAsync(query: string, variablesJson?: string | undefined | null, operation?: string | undefined | null, headersJson?: string | undefined | null): Promise<string>
   /**
    * Creates a poll-based GraphQL subscription; returns its id.
+   * @deprecated GraphQL removal is planned for 0.4.
    *
    * # Errors
    *
@@ -107,13 +204,17 @@ export declare class Instance {
   graphqlSubscribe(query: string, variablesJson?: string | undefined | null, headersJson?: string | undefined | null, pollMs?: number | undefined | null): number
   /**
    * Polls a subscription and returns `{changed,closed,response?}` JSON.
+   * @deprecated GraphQL removal is planned for 0.4.
    *
    * # Errors
    *
    * Returns a JS error for an unknown subscription or execution failure.
    */
   graphqlNext(id: number, waitMs?: number | undefined | null): string
-  /** Cancels a subscription. */
+  /**
+   * Cancels a subscription.
+   * @deprecated GraphQL removal is planned for 0.4.
+   */
   graphqlUnsubscribe(id: number): boolean
 }
 

@@ -305,17 +305,71 @@ fn query_facets() {
     let engine = engine();
     seed(&engine);
     engine
-        .mutate(0, r"{ set { <0x2> <friend> <0x3> (close=true) . } }")
+        .mutate(
+            0,
+            r#"{ set { <0x2> <friend> <0x3> (role="Trinity", billing=2) . } }"#,
+        )
         .expect("mutate");
     let out = engine
         .query_json(
             0,
-            r"{ q(func: has(name)) { friend @facets(close) { name } } }",
+            r"{ q(func: has(name)) { friend @facets(role, billing) { name } } }",
             read_ts(&engine),
         )
         .expect("query");
     let text = String::from_utf8(out).expect("utf8");
-    assert!(text.contains("close"), "{text}");
+    assert!(text.contains("role"), "{text}");
+    assert!(text.contains("billing"), "{text}");
+    let reverse = engine
+        .query_json(
+            0,
+            r"{ q(func: uid(0x3)) { ~friend @facets(role, billing) { name } } }",
+            read_ts(&engine),
+        )
+        .expect("reverse query with facets");
+    let reverse_text = String::from_utf8(reverse).expect("utf8");
+    assert!(reverse_text.contains("role"), "{reverse_text}");
+    assert!(reverse_text.contains("billing"), "{reverse_text}");
+
+    engine
+        .mutate(0, r#"{ set { <0x2> <friend> <0x3> (role="Trinity") . } }"#)
+        .expect("remove one facet");
+    let out = engine
+        .query_json(
+            0,
+            r"{ q(func: uid(0x2)) { friend @facets(role, billing) { name } } }",
+            read_ts(&engine),
+        )
+        .expect("query after removing one facet");
+    let text = String::from_utf8(out).expect("utf8");
+    assert!(text.contains("Bob"), "{text}");
+    assert!(text.contains("role"), "{text}");
+    assert!(!text.contains("billing"), "{text}");
+    let reverse = engine
+        .query_json(
+            0,
+            r"{ q(func: uid(0x3)) { ~friend @facets(role, billing) { name } } }",
+            read_ts(&engine),
+        )
+        .expect("reverse query after removing one facet");
+    let reverse_text = String::from_utf8(reverse).expect("utf8");
+    assert!(reverse_text.contains("role"), "{reverse_text}");
+    assert!(!reverse_text.contains("billing"), "{reverse_text}");
+
+    engine
+        .mutate(0, r"{ set { <0x2> <friend> <0x3> . } }")
+        .expect("clear all facets");
+    let out = engine
+        .query_json(
+            0,
+            r"{ q(func: uid(0x2)) { friend @facets(role, billing) { name } } }",
+            read_ts(&engine),
+        )
+        .expect("query after clearing facets");
+    let text = String::from_utf8(out).expect("utf8");
+    assert!(text.contains("Bob"), "{text}");
+    assert!(!text.contains("role"), "{text}");
+    assert!(!text.contains("billing"), "{text}");
 }
 
 #[test]

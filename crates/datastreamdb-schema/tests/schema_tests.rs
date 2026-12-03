@@ -28,7 +28,7 @@ name: string .
 <http://scalar.com/helloworld/> : string .
 amount: bigfloat .
 coordinates: float32vector .
-indexvector: float32vector @index(hnsw(metric:\"euclidean\")) .
+indexvector: float32vector @index(hnsw(metric:\"euclidean\", dimension:\"3\")) .
 ";
 
 #[test]
@@ -38,10 +38,16 @@ fn schema_parses_and_installs() {
     state.parse_bytes(SCHEMA_VAL.as_bytes()).expect("parse");
     let hnsw = VectorIndexSpec {
         name: "hnsw".into(),
-        options: vec![OptionPair {
-            key: "metric".into(),
-            value: "euclidean".into(),
-        }],
+        options: vec![
+            OptionPair {
+                key: "metric".into(),
+                value: "euclidean".into(),
+            },
+            OptionPair {
+                key: "dimension".into(),
+                value: "3".into(),
+            },
+        ],
     };
     check_schema(
         &state,

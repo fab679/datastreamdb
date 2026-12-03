@@ -17,5 +17,6 @@ Local query task processor (single-group worker/task port).
 
 - Sequential row processing (Go fans out over goroutines).
 - Regex/match fall back to predicate scans (trigram extraction deferred).
-- `similar_to` reports unsupported (vector milestone).
+- `similar_to` uses exact persisted-vector scans by default and persistent,
+  approximate HNSW search when a positive `ef` is supplied.
 - `uid_read_first` and count scans use i64 (Go `int`).

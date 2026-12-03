@@ -143,10 +143,8 @@ impl Txn {
         if info.tokenizers.is_empty() {
             info.tokenizers = schema.tokenizers(&info.edge.attr, false);
         }
-        if !schema.vector_indexes(&info.edge.attr, false).is_empty() {
-            return Err(PostingError::Unsupported(
-                "vector indexes (vector milestone)".to_owned(),
-            ));
+        if schema.type_of(&info.edge.attr).ok() == Some(datastreamdb_types::TypeId::VFloat) {
+            return Ok(());
         }
 
         let attr = info.edge.attr.clone();
@@ -475,6 +473,7 @@ impl List {
                 edge.entity, edge.value_id
             )));
         }
+        add_vector_generation_marker(txn, &edge.attr)?;
         if edge_op(edge)? == EdgeOp::Del && edge.value.as_slice() == STAR_ALL.as_bytes() {
             return self.handle_delete_all(edge, txn);
         }
@@ -492,6 +491,7 @@ impl List {
         if has_count_index && cp.count_after != cp.count_before {
             txn.update_count(&cp)?;
         }
+
         if do_update_index {
             if found {
                 let mut info = IndexMutationInfo {
@@ -577,6 +577,36 @@ impl List {
     }
 }
 
+fn add_vector_generation_marker(txn: &Txn, attr: &str) -> Result<()> {
+    let schema = txn.engine().schema();
+    let Some(definition) = schema.get(attr, false) else {
+        return Ok(());
+    };
+    if definition.value_type != ValType::Vfloat as i32
+        || !definition
+            .index_specs
+            .iter()
+            .any(|spec| spec.name == "hnsw")
+    {
+        return Ok(());
+    }
+
+    let marker_attr = format!("{attr}{}", datastreamdb_tok::index::VEC_DEAD);
+    let key = datastreamdb_x::data_key(&marker_attr, 1);
+    let list = txn.get(&key)?;
+    let mut marker = DirectedEdge {
+        entity: 1,
+        attr: marker_attr,
+        op: EdgeOp::Ovr as i32,
+        value_type: ValType::Binary as i32,
+        value: txn.start_ts().to_be_bytes().to_vec(),
+        ..DirectedEdge::default()
+    };
+    let conflict = list.add_mutation(txn.start_ts(), &mut marker, schema)?;
+    txn.add_conflict_key(conflict);
+    Ok(())
+}
+
 /// Empty scalar value.
 fn empty_val() -> Val {
     Val {
@@ -630,9 +660,17 @@ impl PostingEngine {
     ///
     /// Returns [`PostingError`] on storage failure.
     pub fn delete_predicate(&self, attr: &str) -> Result<()> {
-        for pred in self.schema().predicates_to_delete(attr) {
+        let predicates = self.schema().predicates_to_delete(attr);
+        if predicates.is_empty() {
+            return Ok(());
+        }
+        let prefixes = predicates
+            .iter()
+            .map(|pred| datastreamdb_x::predicate_prefix(pred))
+            .collect::<Vec<_>>();
+        delete_prefixes(self, &prefixes)?;
+        for pred in predicates {
             self.schema().delete(&pred);
-            delete_prefixes(self, &[datastreamdb_x::predicate_prefix(&pred)])?;
         }
         Ok(())
     }

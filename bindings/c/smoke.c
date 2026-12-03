@@ -34,6 +34,24 @@ static char *exec_copy(const datastreamdb_handle_t *h, const char *req) {
   return copy;
 }
 
+static char *exec_result_copy(const datastreamdb_handle_t *h, const char *req) {
+  uint8_t *out = NULL;
+  size_t len = 0;
+  if (datastreamdb_execute_result(h, (const uint8_t *)req, strlen(req), &out,
+                                  &len) != DATASTREAMDB_OK) {
+    return NULL;
+  }
+  char *copy = (char *)malloc(len + 1);
+  if (copy == NULL) {
+    datastreamdb_free_bytes(out, len);
+    return NULL;
+  }
+  memcpy(copy, out, len);
+  copy[len] = '\0';
+  datastreamdb_free_bytes(out, len);
+  return copy;
+}
+
 int main(void) {
   printf("datastreamdb version: %s\n", datastreamdb_version());
 
@@ -47,6 +65,12 @@ int main(void) {
   CHECK(ping != NULL && strstr(ping, "\"ok\":true") != NULL, "ping a");
   CHECK(strstr(ping, "\"backend\":\"memory\"") != NULL, "ping backend");
   free(ping);
+
+  char *result_error = exec_result_copy(a, "{");
+  CHECK(result_error != NULL &&
+            strstr(result_error, "\"code\":\"bad_request\"") != NULL,
+        "result envelope includes a stable error code");
+  free(result_error);
 
   char *alter = exec_copy(a,
       "{\"op\":\"dql_alter\",\"schema\":\"name: string @index(exact) .\"}");

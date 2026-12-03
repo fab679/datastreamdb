@@ -27,16 +27,19 @@ Publish leaf-first. crates.io allows a **burst of 5 new crates**, then
 next-publish timestamp. A 30-second sleep is too short and will hit
 the limiter.
 
-Use the canonical runner:
+For this release, all published crate names already exist on crates.io. Use a
+one-minute interval for this existing-crate version batch; use the default
+ten-minute interval if introducing any first-time crate:
 
 ```sh
-tools/publish-crates.sh
+INTERVAL_SECONDS=60 SAFETY_SECONDS=15 tools/publish-crates.sh
 ```
 
 It publishes in the order below, skips crates already visible on
 crates.io, verifies every path dependency is visible before a parent,
 persists its next-allowed slot across restarts, and honors `429`
-retry timestamps.
+retry timestamps. The interval applies after each successful publication;
+the server-provided retry time always takes precedence.
 
 Canonical order:
 

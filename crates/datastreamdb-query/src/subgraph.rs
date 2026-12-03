@@ -195,6 +195,10 @@ pub struct SubGraph {
     pub value_matrix: Vec<ValueList>,
     /// UID rows (one per source UID).
     pub uid_matrix: Vec<ProtoList>,
+    /// Exact vector distances keyed by result UID.
+    pub vector_scores: HashMap<u64, f64>,
+    /// Result bound requested by `similar_to`.
+    pub vector_limit: usize,
     /// Facet rows (one per UID row).
     pub facets_matrix: Vec<FacetsList>,
     /// Expanded-value rows.

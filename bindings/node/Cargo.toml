@@ -11,7 +11,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-datastreamdb-core.workspace = true
+datastreamdb-core = { workspace = true, features = ["graphql"] }
 napi.workspace = true
 napi-derive.workspace = true
 serde_json.workspace = true

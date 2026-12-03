@@ -57,9 +57,28 @@ impl QueryEngine {
         text: &str,
         read_ts: u64,
     ) -> Result<(ExecutionResult, Latency)> {
+        self.query_with_variables(namespace, text, read_ts, HashMap::new())
+    }
+
+    /// Executes a DQL request with externally supplied variable values.
+    ///
+    /// Variable keys use DQL form, including the leading `$` (for example
+    /// `"$name"`). The parser substitutes values into the AST, not the query
+    /// text.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`QueryError`] on parse or execution failure.
+    pub fn query_with_variables(
+        self: &Arc<Self>,
+        namespace: u64,
+        text: &str,
+        read_ts: u64,
+        variables: HashMap<String, String>,
+    ) -> Result<(ExecutionResult, Latency)> {
         let parsed = datastreamdb_dql::parse(datastreamdb_dql::Request {
             text: text.to_owned(),
-            variables: HashMap::new(),
+            variables,
         })?;
         self.query_parsed(namespace, parsed.query, read_ts)
     }
@@ -105,6 +124,22 @@ impl QueryEngine {
         crate::output::to_json(&mut result.subgraphs)
     }
 
+    /// Executes a DQL request with variables and renders its JSON bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`QueryError`] on parse, execution, or rendering failure.
+    pub fn query_json_with_variables(
+        self: &Arc<Self>,
+        namespace: u64,
+        text: &str,
+        read_ts: u64,
+        variables: HashMap<String, String>,
+    ) -> Result<Vec<u8>> {
+        let (mut result, _) = self.query_with_variables(namespace, text, read_ts, variables)?;
+        crate::output::to_json(&mut result.subgraphs)
+    }
+
     /// Applies a DQL mutation string, returning assigned blank-node UIDs.
     ///
     /// # Errors
@@ -121,6 +156,29 @@ impl QueryEngine {
             assigned.extend(self.mutate_parsed(namespace, &set, &del)?);
         }
         Ok(assigned)
+    }
+
+    /// Executes a DQL upsert query and its conditional mutations.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`QueryError`] on parsing, condition evaluation, or mutation
+    /// failure.
+    pub fn upsert(
+        self: &Arc<Self>,
+        namespace: u64,
+        read_ts: u64,
+        text: &str,
+        variables: HashMap<String, String>,
+    ) -> Result<HashMap<String, u64>> {
+        crate::upsert::execute(
+            &self.posting,
+            &self.allocator,
+            namespace,
+            read_ts,
+            text,
+            variables,
+        )
     }
 
     /// Applies parsed quads, returning assigned blank-node UIDs.

@@ -7,7 +7,7 @@ use std::time::Duration;
 use datastreamdb_frontend::{DataStreamDBService, TxnCoordinator};
 use datastreamdb_posting::PostingEngine;
 use datastreamdb_proto::api::{
-    Mutation, Payload, Request, Response, TxnContext,
+    Mutation, Payload, Request, Response, RunDqlRequest, TxnContext,
     data_stream_db_server::DataStreamDb as DataStreamDbTrait,
 };
 use datastreamdb_proto::pb::{
@@ -412,6 +412,41 @@ async fn grpc_mutate_query_roundtrip() {
         }))
         .await
         .expect("query")
+        .into_inner();
+    let json = response_json(&response);
+    assert!(json.to_string().contains("Ada"), "{json}");
+}
+
+#[tokio::test]
+async fn run_dql_binds_server_supplied_query_variables() {
+    let fx = fixture().await;
+    let mutation = fx
+        .service
+        .query(tonic::Request::new(Request {
+            mutations: vec![Mutation {
+                set_nquads: b"_:ada <name> \"Ada\" .".to_vec(),
+                commit_now: true,
+                ..Mutation::default()
+            }],
+            commit_now: true,
+            ..Request::default()
+        }))
+        .await
+        .expect("seed graph")
+        .into_inner();
+    let txn = mutation.txn.expect("txn");
+    fx.settle(txn.start_ts, txn.commit_ts).await;
+
+    let response = fx
+        .service
+        .run_dql(tonic::Request::new(RunDqlRequest {
+            dql_query: "query find($name: string!) { q(func: has(name)) @filter(eq(name, $name)) { name } }".to_owned(),
+            vars: [("$name".to_owned(), "Ada".to_owned())].into_iter().collect(),
+            read_only: true,
+            ..RunDqlRequest::default()
+        }))
+        .await
+        .expect("parameterized DQL")
         .into_inner();
     let json = response_json(&response);
     assert!(json.to_string().contains("Ada"), "{json}");

@@ -1,8 +1,9 @@
 //! Vector-index surface: factories, indexes, filters. Port of `tok/index/*`,
 //! `tok/index_factory.go`, `tok/constraints`, and the index helpers.
 //!
-//! M2 ships the traits, options plumbing, and an in-memory stub factory; the
-//! persistent HNSW engine lands in the vector milestone (see `TODO.md`).
+//! M2 ships the traits, options plumbing, and a stub factory. DQL's persistent
+//! HNSW implementation lives in `datastreamdb-task`; adapting it to this
+//! lower-level interface remains open (see `TODO.md`).
 
 #![warn(missing_docs)]
 
@@ -420,7 +421,7 @@ pub const VEC_KEYWORD: &str = "__vector_";
 /// Suffix of the vector-dead sidecar predicate (port of `hnsw.VecDead`).
 pub const VEC_DEAD: &str = "__vector_dead";
 
-/// In-memory stub factory standing in for persistent HNSW until M5.
+/// Stub factory for the lower-level HNSW `VectorIndex` interface.
 /// Accepts the documented HNSW options; indexes reject writes.
 #[derive(Debug, Clone, Copy)]
 pub struct HnswStubFactory;
@@ -458,6 +459,7 @@ impl IndexFactory for HnswStubFactory {
             .add_int_option("maxLayers")
             .add_int_option("efConstruction")
             .add_int_option("maxElements")
+            .add_int_option("dimension")
             .add_string_option("metric")
     }
     fn create(

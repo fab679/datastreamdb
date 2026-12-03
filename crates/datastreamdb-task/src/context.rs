@@ -43,7 +43,7 @@ pub enum FuncType {
     CustomIndex,
     /// `match` (fuzzy).
     Match,
-    /// `similar_to` (vector; deferred).
+    /// `similar_to` (vector nearest-neighbor search).
     SimilarTo,
     /// `allofterms`/`anyofterms`/… term functions.
     Standard,
@@ -156,6 +156,16 @@ pub struct FunctionContext {
     pub is_string_fn: bool,
     /// Schema type of the attribute.
     pub atype: TypeId,
+    /// Vector query for `similar_to`.
+    pub vector_query: Vec<f32>,
+    /// Maximum `similar_to` results.
+    pub vector_limit: usize,
+    /// Requested HNSW search breadth; exact scans ignore it.
+    pub vector_ef: Option<usize>,
+    /// Vector distance metric.
+    pub vector_metric: VectorMetric,
+    /// Optional maximum vector distance.
+    pub vector_distance_threshold: Option<f64>,
 }
 
 impl Default for FunctionContext {
@@ -175,8 +185,26 @@ impl Default for FunctionContext {
             is_func_at_root: false,
             is_string_fn: false,
             atype: TypeId::Default,
+            vector_query: Vec::new(),
+            vector_limit: 0,
+            vector_ef: None,
+            vector_metric: VectorMetric::Cosine,
+            vector_distance_threshold: None,
         }
     }
+}
+
+/// Supported vector distance metric.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VectorMetric {
+    /// One minus cosine similarity.
+    #[default]
+    Cosine,
+    /// Negative dot product, so smaller values rank first.
+    DotProduct,
+    /// Euclidean distance.
+    Euclidean,
 }
 
 impl FunctionContext {

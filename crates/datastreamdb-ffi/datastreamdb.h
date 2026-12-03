@@ -42,10 +42,15 @@ int32_t datastreamdb_open(const char *config_json, datastreamdb_handle_t **out);
 int32_t datastreamdb_execute(const datastreamdb_handle_t *handle, const uint8_t *req,
                        size_t req_len, uint8_t **out_ptr, size_t *out_len);
 
+/* Executes a request and encodes engine failures as JSON error envelopes.
+ * Invalid pointers/UTF-8 and caught panics still use non-zero status codes. */
+int32_t datastreamdb_execute_result(const datastreamdb_handle_t *handle, const uint8_t *req,
+                       size_t req_len, uint8_t **out_ptr, size_t *out_len);
+
 /* Closes a handle. The last close flushes that instance. */
 int32_t datastreamdb_close(datastreamdb_handle_t *handle);
 
-/* Frees a response buffer from datastreamdb_execute. NULL is a no-op. */
+/* Frees a response buffer from either execute function. NULL is a no-op. */
 void datastreamdb_free_bytes(uint8_t *ptr, size_t len);
 
 /* Describes the last failure on this thread (never NULL). */

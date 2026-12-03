@@ -20,7 +20,7 @@ Port checklist for `query`. Check items only with tests proving Go parity.
 - [x] M3: e2e suite (13 tests) + math table suite (10 groups).
 - [ ] M4: trigram candidate extraction (via `datastreamdb-task`).
 - [ ] M4: parallel row fan-out (Go uses goroutines; we run sequentially).
-- [ ] M4: upsert execution (`query/upsert.go`).
+- [x] M4: conditional upsert execution with query and mutation variables.
 - [ ] M-vector: `similar_to` search.
 - [ ] M-graphql: `outputnode_graphql.go` response shape.
 - [x] M-doc: rustdoc + examples; update `docs/PROJECT_MAP.md` status.

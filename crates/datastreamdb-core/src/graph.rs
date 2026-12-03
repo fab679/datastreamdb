@@ -4,12 +4,12 @@ use std::{
     collections::HashMap,
     sync::{
         Arc,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 #[cfg(feature = "graphql")]
 use std::{
-    sync::{Weak, atomic::AtomicBool},
+    sync::Weak,
     time::{Duration, Instant},
 };
 
@@ -23,10 +23,10 @@ use datastreamdb_schema::{
     is_pre_def_type_changed, parse_with_namespace,
 };
 use datastreamdb_store::{Backend, WriteBatch};
-#[cfg(feature = "graphql")]
-use parking_lot::Mutex;
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "query")]
+use sha2::{Digest, Sha256};
 
 #[cfg(feature = "graphql")]
 use datastreamdb_graphql::{
@@ -53,6 +53,14 @@ const TIMESTAMP_RESERVE: u64 = 1_000_000;
 struct SchemaRecord {
     kind: String,
     text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    migration: Option<MigrationRecord>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct MigrationRecord {
+    id: String,
+    checksum: String,
 }
 
 #[cfg(feature = "graphql")]
@@ -119,6 +127,8 @@ pub(crate) struct GraphEngine {
     schema_generation: AtomicU64,
     ts_ceiling: AtomicU64,
     schema_gate: RwLock<()>,
+    dql_write_gate: Mutex<()>,
+    schema_recovery_required: AtomicBool,
     #[cfg(feature = "graphql")]
     graphql: RwLock<Option<Arc<GraphQlRuntime>>>,
     #[cfg(feature = "graphql")]
@@ -159,7 +169,15 @@ impl GraphEngine {
         let generation = hash_history(&history);
         let rebuild = stored_generation != Some(generation);
         for record in &history {
-            apply_schema_text(&posting, &record.text, rebuild)?;
+            match record.kind.as_str() {
+                "desired" => {
+                    let parsed = parse_with_namespace(&record.text, 0).map_err(schema_err)?;
+                    apply_desired_schema(&posting, &parsed, rebuild)?;
+                }
+                "drop_predicate" => apply_drop_predicate(&posting, &record.text)?,
+                "drop_type" => posting.schema().delete_type(&record.text),
+                _ => apply_schema_text(&posting, &record.text, rebuild)?,
+            }
         }
         if rebuild && !history.is_empty() {
             persist_history(&store, &history, generation)?;
@@ -186,6 +204,8 @@ impl GraphEngine {
             schema_generation: AtomicU64::new(generation),
             ts_ceiling: AtomicU64::new(ceiling),
             schema_gate: RwLock::new(()),
+            dql_write_gate: Mutex::new(()),
+            schema_recovery_required: AtomicBool::new(false),
             #[cfg(feature = "graphql")]
             graphql: RwLock::new(graphql),
             #[cfg(feature = "graphql")]
@@ -196,10 +216,20 @@ impl GraphEngine {
     }
 
     pub(crate) fn dql_query_json(&self, text: &str) -> Result<String, CoreError> {
+        self.dql_query_json_with_variables(text, &serde_json::Value::Null)
+    }
+
+    pub(crate) fn dql_query_json_with_variables(
+        &self,
+        text: &str,
+        variables: &serde_json::Value,
+    ) -> Result<String, CoreError> {
+        self.ensure_schema_ready()?;
         let _gate = self.schema_gate.read();
+        let variables = dql_variable_strings(variables)?;
         let bytes = self
             .query
-            .query_json(0, text, self.posting.read_ts())
+            .query_json_with_variables(0, text, self.posting.read_ts(), variables)
             .map_err(query_err)?;
         String::from_utf8(bytes).map_err(|err| CoreError::Query(err.to_string()))
     }
@@ -210,9 +240,26 @@ impl GraphEngine {
     }
 
     pub(crate) fn dql_mutate(&self, text: &str) -> Result<HashMap<String, u64>, CoreError> {
+        self.ensure_schema_ready()?;
+        let _write_gate = self.dql_write_gate.lock();
         let _gate = self.schema_gate.read();
         self.reserve_timestamp()?;
         self.query.mutate(0, text).map_err(query_err)
+    }
+
+    pub(crate) fn dql_upsert(
+        &self,
+        text: &str,
+        variables: &serde_json::Value,
+    ) -> Result<HashMap<String, u64>, CoreError> {
+        self.ensure_schema_ready()?;
+        let _write_gate = self.dql_write_gate.lock();
+        let _gate = self.schema_gate.read();
+        self.reserve_timestamp()?;
+        let variables = dql_variable_strings(variables)?;
+        self.query
+            .upsert(0, self.posting.read_ts(), text, variables)
+            .map_err(query_err)
     }
 
     pub(crate) fn dql_mutate_json(&self, text: &str) -> Result<String, CoreError> {
@@ -222,11 +269,319 @@ impl GraphEngine {
     }
 
     pub(crate) fn dql_alter(&self, text: &str) -> Result<(), CoreError> {
+        self.ensure_schema_ready()?;
         let _gate = self.schema_gate.write();
         self.reserve_timestamp()?;
         let parsed = parse_with_namespace(text, 0).map_err(schema_err)?;
         apply_parsed_schema(&self.posting, &parsed, true)?;
         self.append_history("dql", text)
+    }
+
+    pub(crate) fn dql_migrate(
+        &self,
+        id: &str,
+        schema_text: &str,
+        confirm_changes: bool,
+    ) -> Result<serde_json::Value, CoreError> {
+        self.ensure_schema_ready()?;
+        validate_migration_id(id)?;
+        if schema_text.trim().is_empty() {
+            return Err(CoreError::Schema(
+                "migration schema must not be empty".to_owned(),
+            ));
+        }
+        let checksum = migration_checksum(schema_text);
+        let _gate = self.schema_gate.write();
+        let migrations = self.migration_records();
+        if let Some(existing) = migrations.iter().find(|migration| migration.id == id) {
+            if existing.checksum != checksum {
+                return Err(CoreError::Schema(format!(
+                    "migration {id} was already applied with a different checksum"
+                )));
+            }
+            return Ok(serde_json::json!({
+                "id": id,
+                "checksum": checksum,
+                "applied": false,
+            }));
+        }
+        if migrations
+            .last()
+            .is_some_and(|previous| previous.id.as_str() >= id)
+        {
+            return Err(CoreError::Schema(format!(
+                "migration ID {id} must sort after the latest applied migration"
+            )));
+        }
+
+        self.reserve_timestamp()?;
+        let parsed = parse_with_namespace(schema_text, 0).map_err(schema_err)?;
+        let current_schema = self.posting.schema();
+        let plan = schema_plan_json(current_schema, &parsed);
+        if plan.get("valid").and_then(serde_json::Value::as_bool) != Some(true) {
+            return Err(CoreError::Schema(format!(
+                "migration contains protected schema definitions: {}",
+                plan["protected_definitions"]
+            )));
+        }
+        if plan
+            .get("requires_confirmation")
+            .and_then(serde_json::Value::as_bool)
+            == Some(true)
+            && !confirm_changes
+        {
+            return Err(CoreError::Schema(
+                "migration changes existing schema; set confirm_changes=true after reviewing the schema plan"
+                    .to_owned(),
+            ));
+        }
+        apply_parsed_schema(&self.posting, &parsed, true)?;
+        self.append_history_record(SchemaRecord {
+            kind: "dql".to_owned(),
+            text: schema_text.to_owned(),
+            migration: Some(MigrationRecord {
+                id: id.to_owned(),
+                checksum: checksum.clone(),
+            }),
+        })?;
+        Ok(serde_json::json!({
+            "id": id,
+            "checksum": checksum,
+            "applied": true,
+        }))
+    }
+
+    pub(crate) fn dql_migrations(&self) -> serde_json::Value {
+        let _gate = self.schema_gate.read();
+        serde_json::json!({
+            "migrations": self.migration_records(),
+        })
+    }
+
+    pub(crate) fn dql_schema(&self) -> serde_json::Value {
+        let _gate = self.schema_gate.read();
+        let schema = self.posting.schema();
+        let mut predicates = schema
+            .predicates()
+            .into_iter()
+            .filter_map(|name| {
+                schema
+                    .get(&name, false)
+                    .map(|update| schema_update_json(&name, &update))
+            })
+            .collect::<Vec<_>>();
+        predicates
+            .sort_by(|left, right| left["predicate"].as_str().cmp(&right["predicate"].as_str()));
+
+        let mut types = schema
+            .types()
+            .into_iter()
+            .filter_map(|name| {
+                schema.get_type(&name).map(|update| {
+                    let (_, display_name) = datastreamdb_x::parse_namespace_attr(&name);
+                    let fields = update
+                        .fields
+                        .iter()
+                        .map(|field| schema_update_json(&field.predicate, field))
+                        .collect::<Vec<_>>();
+                    serde_json::json!({
+                        "name": display_name,
+                        "fields": fields,
+                    })
+                })
+            })
+            .collect::<Vec<_>>();
+        types.sort_by(|left, right| left["name"].as_str().cmp(&right["name"].as_str()));
+
+        let mut indexing = schema.indexing_predicates();
+        indexing.sort();
+        serde_json::json!({
+            "generation": self.schema_generation.load(Ordering::Relaxed),
+            "predicates": predicates,
+            "types": types,
+            "indexing_predicates": indexing,
+        })
+    }
+
+    pub(crate) fn dql_schema_plan(&self, text: &str) -> Result<serde_json::Value, CoreError> {
+        self.ensure_schema_ready()?;
+        let parsed = parse_with_namespace(text, 0).map_err(schema_err)?;
+        let _gate = self.schema_gate.read();
+        let schema = self.posting.schema();
+        Ok(schema_plan_json(schema, &parsed))
+    }
+
+    pub(crate) fn dql_schema_diff(&self, text: &str) -> Result<serde_json::Value, CoreError> {
+        self.ensure_schema_ready()?;
+        let parsed = parse_with_namespace(text, 0).map_err(schema_err)?;
+        let _gate = self.schema_gate.read();
+        Ok(schema_diff_json(self.posting.schema(), &parsed))
+    }
+
+    pub(crate) fn dql_schema_apply_desired(
+        &self,
+        text: &str,
+        confirm_changes: bool,
+    ) -> Result<serde_json::Value, CoreError> {
+        self.ensure_schema_ready()?;
+        let parsed = parse_with_namespace(text, 0).map_err(schema_err)?;
+        let gate = self.schema_gate.write();
+        let diff = schema_diff_json(self.posting.schema(), &parsed);
+        if diff["valid"] != true {
+            return Err(CoreError::Schema(format!(
+                "desired schema is invalid: {}",
+                diff["validation_errors"]
+            )));
+        }
+        if diff["requires_confirmation"] == true && !confirm_changes {
+            return Err(CoreError::Schema(
+                "desired schema removes or changes existing definitions; review dql_schema_diff and retry with confirm_changes=true"
+                    .to_owned(),
+            ));
+        }
+        self.reserve_timestamp()?;
+        let record = SchemaRecord {
+            kind: "desired".to_owned(),
+            text: text.to_owned(),
+            migration: None,
+        };
+        self.append_history_record(record)?;
+        self.schema_recovery_required.store(true, Ordering::Release);
+        apply_desired_schema(&self.posting, &parsed, true)?;
+        self.schema_recovery_required
+            .store(false, Ordering::Release);
+        drop(gate);
+        Ok(serde_json::json!({
+            "applied": true,
+            "requires_confirmation": diff["requires_confirmation"],
+            "schema": self.dql_schema(),
+        }))
+    }
+
+    pub(crate) fn dql_drop_predicate(
+        &self,
+        predicate: &str,
+        confirm: bool,
+    ) -> Result<(), CoreError> {
+        self.ensure_schema_ready()?;
+        if !confirm {
+            return Err(CoreError::Schema(
+                "dropping a predicate deletes its data; set confirm=true after reviewing dql_schema_diff"
+                    .to_owned(),
+            ));
+        }
+        if predicate.is_empty() {
+            return Err(CoreError::Schema(
+                "predicate must be a non-empty DQL predicate".to_owned(),
+            ));
+        }
+        let _gate = self.schema_gate.write();
+        let attr = datastreamdb_x::namespace_attr(0, predicate);
+        if datastreamdb_x::is_pre_defined_predicate(&attr) {
+            return Err(CoreError::Schema(format!(
+                "cannot drop protected predicate {predicate}"
+            )));
+        }
+        let schema = self.posting.schema();
+        let is_defined = schema.get(&attr, false).is_some();
+        let has_postings = !self
+            .store
+            .scan_prefix(PARTITION, &datastreamdb_x::predicate_prefix(&attr))?
+            .is_empty();
+        if !is_defined && !has_postings {
+            return Err(CoreError::Schema(format!(
+                "predicate {predicate} is neither defined nor present in stored data"
+            )));
+        }
+        self.reserve_timestamp()?;
+        self.append_drop_predicate_history(&attr)?;
+        self.schema_recovery_required.store(true, Ordering::Release);
+        remove_predicate_schema(self.posting.schema(), &attr);
+        self.schema_recovery_required
+            .store(false, Ordering::Release);
+        Ok(())
+    }
+
+    pub(crate) fn dql_drop_type(&self, type_name: &str, confirm: bool) -> Result<(), CoreError> {
+        self.ensure_schema_ready()?;
+        if !confirm {
+            return Err(CoreError::Schema(
+                "dropping a type changes type-based query results; set confirm=true after review"
+                    .to_owned(),
+            ));
+        }
+        if type_name.is_empty() {
+            return Err(CoreError::Schema("type name must be non-empty".to_owned()));
+        }
+        let _gate = self.schema_gate.write();
+        let name = datastreamdb_x::namespace_attr(0, type_name);
+        if datastreamdb_x::is_pre_defined_type(&name) {
+            return Err(CoreError::Schema(format!(
+                "cannot drop protected type {type_name}"
+            )));
+        }
+        if self.posting.schema().get_type(&name).is_none() {
+            return Err(CoreError::Schema(format!(
+                "type {type_name} is not defined"
+            )));
+        }
+        self.reserve_timestamp()?;
+        self.append_history_record(SchemaRecord {
+            kind: "drop_type".to_owned(),
+            text: name.clone(),
+            migration: None,
+        })?;
+        self.schema_recovery_required.store(true, Ordering::Release);
+        self.posting.schema().delete_type(&name);
+        self.schema_recovery_required
+            .store(false, Ordering::Release);
+        Ok(())
+    }
+
+    fn ensure_schema_ready(&self) -> Result<(), CoreError> {
+        if self.schema_recovery_required.load(Ordering::Acquire) {
+            return Err(CoreError::Schema(
+                "a persisted schema operation did not finish; close and reopen the database to recover it"
+                    .to_owned(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn append_drop_predicate_history(&self, attr: &str) -> Result<(), CoreError> {
+        let mut batch = WriteBatch::new();
+        let mut predicates = self.posting.schema().predicates_to_delete(attr);
+        if predicates.is_empty() {
+            predicates.push(attr.to_owned());
+        }
+        for predicate in &predicates {
+            let prefix = datastreamdb_x::predicate_prefix(predicate);
+            for (key, _) in self.store.scan_prefix(PARTITION, &prefix)? {
+                batch.delete(PARTITION, &key);
+            }
+        }
+        let mut history = self.history.write();
+        history.push(SchemaRecord {
+            kind: "drop_predicate".to_owned(),
+            text: attr.to_owned(),
+            migration: None,
+        });
+        let generation = hash_history(&history);
+        let json =
+            serde_json::to_vec(&*history).map_err(|err| CoreError::Schema(err.to_string()))?;
+        batch.put(META_PARTITION, SCHEMA_HISTORY_KEY, &json);
+        batch.put(
+            META_PARTITION,
+            SCHEMA_GENERATION_KEY,
+            &generation.to_be_bytes(),
+        );
+        if let Err(err) = self.store.write_batch(&batch) {
+            history.pop();
+            return Err(CoreError::Store(err));
+        }
+        self.posting.memory().clear();
+        self.schema_generation.store(generation, Ordering::Relaxed);
+        Ok(())
     }
 
     #[cfg(feature = "graphql")]
@@ -400,15 +755,31 @@ impl GraphEngine {
     }
 
     fn append_history(&self, kind: &str, text: &str) -> Result<(), CoreError> {
-        let mut history = self.history.write();
-        history.push(SchemaRecord {
+        self.append_history_record(SchemaRecord {
             kind: kind.to_owned(),
             text: text.to_owned(),
-        });
+            migration: None,
+        })
+    }
+
+    fn append_history_record(&self, record: SchemaRecord) -> Result<(), CoreError> {
+        let mut history = self.history.write();
+        history.push(record);
         let generation = hash_history(&history);
-        persist_history(&self.store, &history, generation)?;
+        if let Err(err) = persist_history(&self.store, &history, generation) {
+            history.pop();
+            return Err(err);
+        }
         self.schema_generation.store(generation, Ordering::Relaxed);
         Ok(())
+    }
+
+    fn migration_records(&self) -> Vec<MigrationRecord> {
+        self.history
+            .read()
+            .iter()
+            .filter_map(|record| record.migration.clone())
+            .collect()
     }
 
     #[cfg(feature = "graphql")]
@@ -417,6 +788,7 @@ impl GraphEngine {
         history.push(SchemaRecord {
             kind: kind.to_owned(),
             text: text.to_owned(),
+            migration: None,
         });
         let generation = hash_history(&history);
         let json =
@@ -584,6 +956,7 @@ fn build_loaded_graphql(
         history.push(SchemaRecord {
             kind: "graphql".to_owned(),
             text: dg_schema,
+            migration: None,
         });
         let generation = hash_history(history);
         persist_history(store, history, generation)?;
@@ -696,6 +1069,310 @@ fn load_generation(store: &Arc<dyn Backend>) -> Result<Option<u64>, CoreError> {
     load_u64(store, SCHEMA_GENERATION_KEY)
 }
 
+#[cfg(feature = "query")]
+fn schema_diff_json(schema: &SchemaState, parsed: &ParsedSchema) -> serde_json::Value {
+    let mut diff = schema_plan_json(schema, parsed);
+    let desired_predicates = parsed
+        .preds
+        .iter()
+        .map(|update| update.predicate.as_str())
+        .collect::<std::collections::HashSet<_>>();
+    let desired_types = parsed
+        .types
+        .iter()
+        .map(|update| update.type_name.as_str())
+        .collect::<std::collections::HashSet<_>>();
+    let mut dropped_predicates = schema
+        .predicates()
+        .into_iter()
+        .filter(|predicate| {
+            datastreamdb_x::parse_namespace(predicate) == 0
+                && !datastreamdb_x::is_pre_defined_predicate(predicate)
+                && !desired_predicates.contains(predicate.as_str())
+        })
+        .collect::<Vec<_>>();
+    dropped_predicates.sort();
+    let mut dropped_types = schema
+        .types()
+        .into_iter()
+        .filter(|type_name| {
+            datastreamdb_x::parse_namespace(type_name) == 0
+                && !datastreamdb_x::is_pre_defined_type(type_name)
+                && !desired_types.contains(type_name.as_str())
+        })
+        .collect::<Vec<_>>();
+    dropped_types.sort();
+
+    let mut validation_errors = Vec::new();
+    let desired_predicate_set = desired_predicates
+        .iter()
+        .copied()
+        .collect::<std::collections::HashSet<_>>();
+    for update in &parsed.types {
+        for field in &update.fields {
+            if !desired_predicate_set.contains(field.predicate.as_str())
+                && !datastreamdb_x::is_pre_defined_predicate(&field.predicate)
+            {
+                validation_errors.push(format!(
+                    "type {} references undeclared predicate {}",
+                    datastreamdb_x::parse_attr(&update.type_name),
+                    datastreamdb_x::parse_attr(&field.predicate)
+                ));
+            }
+        }
+    }
+
+    let mut destructive_changes = Vec::new();
+    destructive_changes.extend(dropped_predicates.iter().map(|predicate| {
+        serde_json::json!({
+            "kind": "predicate",
+            "name": datastreamdb_x::parse_attr(predicate),
+            "deletes_data": true,
+        })
+    }));
+    destructive_changes.extend(dropped_types.iter().map(|type_name| {
+        serde_json::json!({
+            "kind": "type",
+            "name": datastreamdb_x::parse_attr(type_name),
+            "deletes_data": false,
+        })
+    }));
+    let requires_confirmation =
+        diff["requires_confirmation"] == true || !destructive_changes.is_empty();
+    diff["valid"] = serde_json::Value::Bool(validation_errors.is_empty() && diff["valid"] == true);
+    diff["requires_confirmation"] = serde_json::Value::Bool(requires_confirmation);
+    diff["destructive_changes"] = serde_json::Value::Array(destructive_changes);
+    diff["dropped_predicates"] = serde_json::json!(
+        dropped_predicates
+            .iter()
+            .map(|predicate| datastreamdb_x::parse_attr(predicate))
+            .collect::<Vec<_>>()
+    );
+    diff["dropped_types"] = serde_json::json!(
+        dropped_types
+            .iter()
+            .map(|type_name| datastreamdb_x::parse_attr(type_name))
+            .collect::<Vec<_>>()
+    );
+    diff["validation_errors"] = serde_json::json!(validation_errors);
+    diff["mode"] = serde_json::json!("desired_state");
+    diff
+}
+
+#[cfg(feature = "query")]
+fn apply_desired_schema(
+    posting: &Arc<PostingEngine>,
+    parsed: &ParsedSchema,
+    rebuild: bool,
+) -> Result<(), CoreError> {
+    apply_parsed_schema(posting, parsed, rebuild)?;
+    let schema = posting.schema();
+    let desired_predicates = parsed
+        .preds
+        .iter()
+        .map(|update| update.predicate.as_str())
+        .collect::<std::collections::HashSet<_>>();
+    let mut predicates = schema
+        .predicates()
+        .into_iter()
+        .filter(|predicate| {
+            datastreamdb_x::parse_namespace(predicate) == 0
+                && !datastreamdb_x::is_pre_defined_predicate(predicate)
+                && !desired_predicates.contains(predicate.as_str())
+        })
+        .collect::<Vec<_>>();
+    predicates.sort();
+    for predicate in predicates {
+        apply_drop_predicate(posting, &predicate)?;
+    }
+
+    let desired_types = parsed
+        .types
+        .iter()
+        .map(|update| update.type_name.as_str())
+        .collect::<std::collections::HashSet<_>>();
+    for type_name in schema.types() {
+        if datastreamdb_x::parse_namespace(&type_name) == 0
+            && !datastreamdb_x::is_pre_defined_type(&type_name)
+            && !desired_types.contains(type_name.as_str())
+        {
+            schema.delete_type(&type_name);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "query")]
+fn apply_drop_predicate(posting: &Arc<PostingEngine>, attr: &str) -> Result<(), CoreError> {
+    posting
+        .delete_predicate(attr)
+        .map_err(|err| CoreError::Posting(err.to_string()))?;
+    remove_predicate_schema(posting.schema(), attr);
+    Ok(())
+}
+
+#[cfg(feature = "query")]
+fn remove_predicate_schema(schema: &SchemaState, attr: &str) {
+    for predicate in schema.predicates_to_delete(attr) {
+        schema.delete(&predicate);
+    }
+    for type_name in schema.types() {
+        if let Some(mut update) = schema.get_type(&type_name) {
+            let original_len = update.fields.len();
+            update.fields.retain(|field| field.predicate != attr);
+            if update.fields.len() != original_len {
+                schema.set_type(&type_name, update);
+            }
+        }
+    }
+}
+
+#[cfg(feature = "query")]
+fn schema_plan_json(schema: &SchemaState, parsed: &ParsedSchema) -> serde_json::Value {
+    let mut protected = Vec::new();
+    let predicates = parsed
+        .preds
+        .iter()
+        .map(|update| {
+            let mut candidate = update.clone();
+            let is_protected =
+                datastreamdb_schema::check_and_modify_pre_def_predicate(&mut candidate);
+            let action = if is_protected {
+                protected.push(update.predicate.clone());
+                "protected"
+            } else {
+                match schema.get(&update.predicate, false) {
+                    None => "add",
+                    Some(current) if current == *update => "unchanged",
+                    Some(_) => "change",
+                }
+            };
+            serde_json::json!({
+                "predicate": update.predicate,
+                "action": action,
+                "definition": schema_update_json(&update.predicate, update),
+            })
+        })
+        .collect::<Vec<_>>();
+    let types = parsed
+        .types
+        .iter()
+        .map(|update| {
+            let is_protected = datastreamdb_schema::is_pre_def_type_changed(update);
+            let action = if is_protected {
+                protected.push(update.type_name.clone());
+                "protected"
+            } else {
+                match schema.get_type(&update.type_name) {
+                    None => "add",
+                    Some(current) if current == *update => "unchanged",
+                    Some(_) => "change",
+                }
+            };
+            let (_, name) = datastreamdb_x::parse_namespace_attr(&update.type_name);
+            serde_json::json!({
+                "name": name,
+                "action": action,
+                "fields": update.fields.iter()
+                    .map(|field| schema_update_json(&field.predicate, field))
+                    .collect::<Vec<_>>(),
+            })
+        })
+        .collect::<Vec<_>>();
+    let requires_confirmation = predicates
+        .iter()
+        .chain(types.iter())
+        .any(|entry| entry["action"] == "change" || entry["action"] == "protected");
+    serde_json::json!({
+        "valid": protected.is_empty(),
+        "validation_scope": "syntax_and_protected_schema_only",
+        "requires_confirmation": requires_confirmation,
+        "protected_definitions": protected,
+        "destructive_changes": [],
+        "predicates": predicates,
+        "types": types,
+    })
+}
+
+#[cfg(feature = "query")]
+fn schema_update_json(
+    predicate: &str,
+    update: &datastreamdb_schema::SchemaUpdate,
+) -> serde_json::Value {
+    let (_, display_name) = datastreamdb_x::parse_namespace_attr(predicate);
+    let value_type = datastreamdb_types::TypeId::try_from(update.value_type)
+        .map_or("unknown", datastreamdb_types::TypeId::as_str);
+    let directive = match update.directive_enum() {
+        Some(datastreamdb_schema::Directive::None) => "none",
+        Some(datastreamdb_schema::Directive::Index) => "index",
+        Some(datastreamdb_schema::Directive::Reverse) => "reverse",
+        Some(datastreamdb_schema::Directive::Delete) => "delete",
+        None => "unknown",
+    };
+    serde_json::json!({
+        "predicate": display_name,
+        "type": value_type,
+        "directive": directive,
+        "tokenizers": update.tokenizer,
+        "index_specs": update.index_specs.iter().map(|spec| {
+            serde_json::json!({
+                "name": spec.name,
+                "options": spec.options.iter().map(|option| {
+                    serde_json::json!({"key": option.key, "value": option.value})
+                }).collect::<Vec<_>>(),
+            })
+        }).collect::<Vec<_>>(),
+        "count": update.count,
+        "list": update.list,
+        "upsert": update.upsert,
+        "lang": update.lang,
+        "unique": update.unique,
+        "non_nullable": update.non_nullable,
+        "non_nullable_list": update.non_nullable_list,
+        "object_type": update.object_type_name,
+    })
+}
+
+#[cfg(feature = "query")]
+fn dql_variable_strings(value: &serde_json::Value) -> Result<HashMap<String, String>, CoreError> {
+    let Some(object) = value.as_object() else {
+        if value.is_null() {
+            return Ok(HashMap::new());
+        }
+        return Err(CoreError::BadRequest(
+            "DQL variables must be a JSON object".to_owned(),
+        ));
+    };
+
+    let mut variables = HashMap::with_capacity(object.len());
+    for (name, value) in object {
+        let name = name.strip_prefix('$').unwrap_or(name);
+        if name.is_empty() {
+            return Err(CoreError::BadRequest(
+                "DQL variable names cannot be empty".to_owned(),
+            ));
+        }
+        let text = match value {
+            serde_json::Value::String(value) => value.clone(),
+            serde_json::Value::Number(value) => value.to_string(),
+            serde_json::Value::Bool(value) => value.to_string(),
+            serde_json::Value::Null => String::new(),
+            serde_json::Value::Array(_) | serde_json::Value::Object(_) => {
+                return Err(CoreError::BadRequest(format!(
+                    "DQL variable {name:?} must be a scalar JSON value"
+                )));
+            }
+        };
+        let key = format!("${name}");
+        if variables.insert(key.clone(), text).is_some() {
+            return Err(CoreError::BadRequest(format!(
+                "DQL variable {key} was provided more than once"
+            )));
+        }
+    }
+    Ok(variables)
+}
+
 #[cfg(feature = "graphql")]
 fn load_string(store: &Arc<dyn Backend>, key: &[u8]) -> Result<Option<String>, CoreError> {
     let Some(bytes) = store.get(META_PARTITION, key).map_err(CoreError::Store)? else {
@@ -737,8 +1414,45 @@ fn hash_history(history: &[SchemaRecord]) -> u64 {
             hash ^= u64::from(*byte);
             hash = hash.wrapping_mul(0x100_0000_01b3);
         }
+        if let Some(migration) = &record.migration {
+            for byte in migration
+                .id
+                .bytes()
+                .chain([0])
+                .chain(migration.checksum.bytes())
+            {
+                hash ^= u64::from(byte);
+                hash = hash.wrapping_mul(0x100_0000_01b3);
+            }
+        }
     }
     hash
+}
+
+#[cfg(feature = "query")]
+fn validate_migration_id(id: &str) -> Result<(), CoreError> {
+    if id.is_empty()
+        || !id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+    {
+        return Err(CoreError::Schema(
+            "migration ID must contain only ASCII letters, digits, '.', '_' or '-'".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(feature = "query")]
+fn migration_checksum(schema_text: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let digest = Sha256::digest(schema_text.as_bytes());
+    let mut checksum = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        checksum.push(char::from(HEX[usize::from(byte >> 4)]));
+        checksum.push(char::from(HEX[usize::from(byte & 0x0f)]));
+    }
+    checksum
 }
 
 #[allow(clippy::needless_pass_by_value, reason = "map_err adapter")]

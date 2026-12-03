@@ -8,13 +8,14 @@ description = "Embeddable multi-instance engine facade: open, query, mutate, clo
 documentation = "https://docs.rs/datastreamdb-core"
 
 [features]
-default = ["fjall", "query", "graphql"]
+default = ["fjall", "query"]
 fjall = ["datastreamdb-store/fjall"]
 query = [
     "dep:datastreamdb-posting",
     "dep:datastreamdb-query",
     "dep:datastreamdb-schema",
     "dep:datastreamdb-x",
+    "dep:sha2",
 ]
 graphql = [
     "query",
@@ -36,6 +37,7 @@ datastreamdb-posting = { workspace = true, optional = true }
 datastreamdb-query = { workspace = true, optional = true }
 datastreamdb-schema = { workspace = true, optional = true }
 datastreamdb-x = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
 datastreamdb-graphql = { workspace = true, optional = true }
 futures = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }

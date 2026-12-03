@@ -11,6 +11,8 @@
 //! int32_t datastreamdb_open(const char *config_json, datastreamdb_handle_t **out);
 //! int32_t datastreamdb_execute(const datastreamdb_handle_t *h, const uint8_t *req,
 //!                        size_t req_len, uint8_t **out, size_t *out_len);
+//! int32_t datastreamdb_execute_result(const datastreamdb_handle_t *h, const uint8_t *req,
+//!                        size_t req_len, uint8_t **out, size_t *out_len);
 //! int32_t datastreamdb_close(datastreamdb_handle_t *h);
 //! void datastreamdb_free_bytes(uint8_t *ptr, size_t len);
 //! const char *datastreamdb_last_error(void);
@@ -122,20 +124,33 @@ fn execute_inner(
     req_len: usize,
     out_ptr: *mut *mut u8,
     out_len: *mut usize,
+    result_envelope: bool,
 ) -> c_int {
+    let function = if result_envelope {
+        "datastreamdb_execute_result"
+    } else {
+        "datastreamdb_execute"
+    };
     if handle.is_null() || req.is_null() || out_ptr.is_null() || out_len.is_null() {
-        set_last_error("datastreamdb_execute: null pointer");
+        set_last_error(format!("{function}: null pointer"));
         return DATASTREAMDB_EINVAL;
     }
     // SAFETY: non-null per check; caller guarantees `req_len` readable bytes.
     let bytes = unsafe { slice::from_raw_parts(req, req_len) };
     let Ok(request) = std::str::from_utf8(bytes) else {
-        set_last_error("datastreamdb_execute: request is not UTF-8");
+        set_last_error(format!("{function}: request is not UTF-8"));
         return DATASTREAMDB_EINVAL;
     };
     // SAFETY: non-null per check; caller guarantees a live handle from `datastreamdb_open`.
     let instance = unsafe { &(*handle).inner };
-    match instance.execute(request) {
+    let response = if result_envelope {
+        instance
+            .execute_result_json(request)
+            .map_err(|err| err.to_string())
+    } else {
+        instance.execute(request).map_err(|err| err.to_string())
+    };
+    match response {
         Ok(response) => {
             let boxed: Box<[u8]> = response.into_bytes().into_boxed_slice();
             // SAFETY: all out-pointers non-null; caller frees via `datastreamdb_free_bytes`.
@@ -146,7 +161,7 @@ fn execute_inner(
             DATASTREAMDB_OK
         }
         Err(err) => {
-            set_last_error(format!("datastreamdb_execute: {err}"));
+            set_last_error(format!("{function}: {err}"));
             DATASTREAMDB_EINVAL
         }
     }
@@ -167,7 +182,25 @@ pub unsafe extern "C" fn datastreamdb_execute(
     out_ptr: *mut *mut u8,
     out_len: *mut usize,
 ) -> c_int {
-    guard(|| execute_inner(handle, req, req_len, out_ptr, out_len))
+    guard(|| execute_inner(handle, req, req_len, out_ptr, out_len, false))
+}
+
+/// Executes a JSON request and always returns an `ok` result/error envelope
+/// for engine-level failures.
+///
+/// # Safety
+///
+/// Uses the same pointer and buffer ownership contract as
+/// [`datastreamdb_execute`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn datastreamdb_execute_result(
+    handle: *const DataStreamDBHandle,
+    req: *const u8,
+    req_len: usize,
+    out_ptr: *mut *mut u8,
+    out_len: *mut usize,
+) -> c_int {
+    guard(|| execute_inner(handle, req, req_len, out_ptr, out_len, true))
 }
 
 /// Closes a handle opened by [`datastreamdb_open`]. Closing the last handle flushes.
@@ -252,6 +285,26 @@ mod tests {
         };
         assert_eq!(code, DATASTREAMDB_OK);
         // SAFETY: exactly the buffer `datastreamdb_execute` wrote.
+        unsafe { datastreamdb_free_bytes(out, len) };
+        // SAFETY: live handle from `datastreamdb_open`.
+        assert_eq!(unsafe { datastreamdb_close(handle) }, DATASTREAMDB_OK);
+    }
+
+    #[test]
+    fn execute_result_returns_machine_readable_errors() {
+        let handle = open_memory();
+        let req = b"{";
+        let (mut out, mut len) = (ptr::null_mut(), 0usize);
+        // SAFETY: test-owned valid pointers and request bytes.
+        let code = unsafe {
+            datastreamdb_execute_result(handle, req.as_ptr(), req.len(), &raw mut out, &raw mut len)
+        };
+        assert_eq!(code, DATASTREAMDB_OK);
+        // SAFETY: exactly the buffer `datastreamdb_execute_result` wrote.
+        let response = unsafe { slice::from_raw_parts(out.cast_const(), len) };
+        let response = String::from_utf8_lossy(response);
+        assert!(response.contains(r#""code":"bad_request""#), "{response}");
+        // SAFETY: exactly the buffer `datastreamdb_execute_result` wrote.
         unsafe { datastreamdb_free_bytes(out, len) };
         // SAFETY: live handle from `datastreamdb_open`.
         assert_eq!(unsafe { datastreamdb_close(handle) }, DATASTREAMDB_OK);

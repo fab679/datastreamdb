@@ -19,5 +19,6 @@ Embedded DQL query executor and mutation applier (port of the upstream Go `query
 - JSON output uses a safe `Vec` tree matching Go's byte output (unsafe arena not ported).
 - UID allocation from a store-backed `query-meta/max-uid` counter (no Zero leases).
 - Math error strings match Go exactly, including the `"fun ceil"` typo.
-- Deferred with `Unsupported`/TODO markers: `similar_to`/vector, GraphQL output
-  (`outputnode_graphql.go`), upsert execution, xid leasing.
+- `similar_to` performs exact scans over persisted vector postings; HNSW
+  acceleration remains deferred. GraphQL output (`outputnode_graphql.go`) and
+  xid leasing are also deferred.

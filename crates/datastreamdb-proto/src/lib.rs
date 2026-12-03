@@ -39,7 +39,7 @@ pub use pb::{
     BackupPostingList, DirectedEdge, FacetParam, FacetParams, Facets, FacetsList, FilterTree,
     LangList, List, Metadata, OptionPair, OracleDelta, Order, Posting, PostingList, SchemaRequest,
     SchemaUpdate, SortMessage, SortResult, SrcFunction, TaskValue, TxnStatus, TypeUpdate, UidBlock,
-    UidPack, ValueList, VectorIndexSpec,
+    UidPack, ValueList, VectorIndexSpec, VectorScore,
 };
 pub use pb::{Function as FilterFunction, Query as TaskQuery, Result as TaskResult};
 pub use pb::{directed_edge::Op as EdgeOp, metadata::HintType, posting::PostingType};

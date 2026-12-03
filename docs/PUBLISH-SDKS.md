@@ -1,13 +1,13 @@
-# Publishing the SDKs (0.2.1)
+# Publishing the SDKs
 
-How to ship the three integration packages plus the Rust crates.
-Do the crates first — the Node and Python builds compile against
+Release target: **0.3.0**. The last completed release was 0.2.1.
+Ship the Rust crates first — the Node and Python builds compile against
 the workspace, and downstream users resolve `datastreamdb-*` from
 crates.io.
 
 Prerequisites (all three): accounts and tokens for
 [crates.io](https://crates.io), [npm](https://www.npmjs.com), and
-[PyPI](https://pypi.org). Versions are aligned at `0.2.1`:
+[PyPI](https://pypi.org). Versions are aligned at `0.3.0`:
 workspace `Cargo.toml`, `bindings/node/package.json`,
 `bindings/python/pyproject.toml`.
 
@@ -16,13 +16,14 @@ workspace `Cargo.toml`, `bindings/node/package.json`,
 `cargo publish` has no workspace mode: publish leaf-first in
 dependency order. crates.io allows a **burst of 5 new crates**, then
 **1 new crate every 10 minutes**; a `429` response carries the exact
-next-publish timestamp.
+next-publish timestamp. For this release all crate names already exist;
+use the one-minute existing-version interval in `docs/PUBLISH.md`.
 
 Use the canonical runner:
 
 ```sh
 cargo login  # once per machine
-tools/publish-crates.sh
+INTERVAL_SECONDS=60 SAFETY_SECONDS=15 tools/publish-crates.sh
 ```
 
 It skips crates already visible on crates.io, verifies every path
@@ -70,7 +71,7 @@ maturin publish                    # needs a PyPI token (or OIDC trusted publish
 Test install from a clean venv first:
 
 ```sh
-pip install target/wheels/datastreamdb-0.2.1-*.whl
+pip install target/wheels/datastreamdb-0.3.0-*.whl
 python -c "import datastreamdb; print(datastreamdb.version())"
 ```
 
@@ -91,10 +92,17 @@ Consumers link with
 `cc app.c -ldatastreamdb_ffi -o app` (plus `-lpthread -ldl -lm`
 on Linux).
 
-## Checklist
+## Previous completed release: 0.2.1
 
 - [x] `cargo publish` loop green (28 crates, in order above)
 - [x] `npm publish` green (`@datastreamdb/core@0.2.1`)
 - [x] `maturin publish` green (`datastreamdb==0.2.1`)
 - [x] GitHub release `v0.2.1` with the C assets attached
 - [x] Tag: `git tag v0.2.1 && git push origin v0.2.1`
+
+## 0.3.0 release checklist
+
+- [ ] Rust crates published and visible on crates.io.
+- [ ] npm and PyPI packages published.
+- [ ] GitHub release `v0.3.0` created; attach the C static library and header.
+- [ ] Tag `v0.3.0` pushed.

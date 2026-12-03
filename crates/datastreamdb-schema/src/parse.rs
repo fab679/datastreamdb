@@ -288,6 +288,31 @@ fn parse_token_or_vector_spec(
                     .into());
             }
         }
+        if name == "hnsw" {
+            token_opts
+                .iter()
+                .find(|pair| pair.key == "dimension")
+                .and_then(|pair| pair.value.parse::<usize>().ok())
+                .filter(|dimension| (1..=65_536).contains(dimension))
+                .ok_or_else(|| next.errorf("hnsw requires dimension between 1 and 65536"))?;
+            let mut seen = std::collections::HashSet::new();
+            if token_opts
+                .iter()
+                .any(|pair| !seen.insert(pair.key.as_str()))
+            {
+                return Err(next.errorf("duplicate hnsw option").into());
+            }
+            if let Some(metric) = token_opts
+                .iter()
+                .find(|pair| pair.key == "metric")
+                .map(|pair| pair.value.as_str())
+                && !matches!(metric, "cosine" | "dotproduct" | "euclidean")
+            {
+                return Err(next
+                    .errorf(format!("unsupported hnsw metric {metric:?}"))
+                    .into());
+            }
+        }
         let vs = VectorIndexSpec {
             name: name.clone(),
             options: token_opts,

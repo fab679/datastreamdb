@@ -244,10 +244,56 @@ pub fn apply_mutations<H: BuildHasher>(
     let txn = engine.begin();
     for edges in edges.values() {
         for edge in edges {
-            expand_edges(&txn, edge)?;
+            if edge.op == EdgeOp::Del as i32
+                && edge.value.as_slice() == datastreamdb_x::STAR.as_bytes()
+                && datastreamdb_x::parse_attr(&edge.attr) == datastreamdb_x::STAR
+                && edge.entity != 0
+            {
+                expand_predicate_wildcard(engine, &txn, edge)?;
+            } else {
+                expand_edges(&txn, edge)?;
+            }
         }
     }
     engine.commit(&txn).map_err(QueryError::from)
+}
+
+fn expand_predicate_wildcard(
+    engine: &Arc<PostingEngine>,
+    txn: &datastreamdb_posting::Txn,
+    wildcard: &DirectedEdge,
+) -> Result<()> {
+    let prefix = datastreamdb_x::data_prefix(wildcard.namespace);
+    let mut attrs = std::collections::BTreeSet::new();
+    let mut args = datastreamdb_posting::mem::IterateDiskArgs {
+        prefix,
+        read_ts: txn.start_ts(),
+        reverse: false,
+        start_key: Vec::new(),
+        check_inclusion: None,
+        function: &mut |_, parsed| {
+            if parsed.uid == wildcard.entity {
+                attrs.insert(parsed.attr.clone());
+            }
+            Ok(())
+        },
+    };
+    engine.memory().iterate_disk(engine.store(), &mut args)?;
+    for attr in attrs {
+        let key = datastreamdb_x::data_key(&attr, wildcard.entity);
+        let list = txn.get(&key)?;
+        let mut edge = DirectedEdge {
+            entity: wildcard.entity,
+            attr,
+            value: datastreamdb_x::STAR.as_bytes().to_vec(),
+            value_type: datastreamdb_types::TypeId::Default as i32,
+            namespace: wildcard.namespace,
+            op: EdgeOp::Del as i32,
+            ..DirectedEdge::default()
+        };
+        list.add_mutation_with_index(&mut edge, txn)?;
+    }
+    Ok(())
 }
 
 /// Applies one edge plus reverse/count/index maintenance.
@@ -319,12 +365,10 @@ pub fn validate_and_convert(engine: &Arc<PostingEngine>, edge: &mut DirectedEdge
             datastreamdb_x::parse_attr(&edge.attr),
         )));
     }
-    if schema_type == TypeId::VFloat {
-        return Err(QueryError::Unsupported(
-            "vector mutations (vector milestone)".to_owned(),
-        ));
-    }
     if storage_type == schema_type && schema_type != TypeId::Default {
+        if schema_type == TypeId::VFloat {
+            validate_vector_value(edge, &schema)?;
+        }
         return Ok(());
     }
     if schema_type == TypeId::Default {
@@ -347,6 +391,69 @@ pub fn validate_and_convert(engine: &Arc<PostingEngine>, edge: &mut DirectedEdge
     };
     edge.value = bytes;
     edge.value_type = schema_type as i32;
+    if schema_type == TypeId::VFloat {
+        validate_vector_value(edge, &schema)?;
+    }
+    Ok(())
+}
+
+fn validate_vector_value(
+    edge: &DirectedEdge,
+    schema: &datastreamdb_schema::SchemaState,
+) -> Result<()> {
+    let definition = schema.get(&edge.attr, true).unwrap_or_default();
+    let dimension = definition
+        .index_specs
+        .iter()
+        .flat_map(|spec| &spec.options)
+        .find(|option| option.key == "dimension")
+        .and_then(|option| option.value.parse::<usize>().ok());
+    if !definition.index_specs.is_empty() && dimension.is_none() {
+        return Err(QueryError::Invalid(format!(
+            "vector predicate {} has no declared dimension",
+            datastreamdb_x::parse_attr(&edge.attr)
+        )));
+    }
+    if edge.value.len() % std::mem::size_of::<f32>() != 0 {
+        return Err(QueryError::Invalid(format!(
+            "vector predicate {} has malformed float32 encoding",
+            datastreamdb_x::parse_attr(&edge.attr)
+        )));
+    }
+    let vector = datastreamdb_types::bytes_as_float_array(&edge.value);
+    if let Some(dimension) = dimension
+        && vector.len() != dimension
+    {
+        return Err(QueryError::Invalid(format!(
+            "vector predicate {} requires {dimension} dimensions, got {}",
+            datastreamdb_x::parse_attr(&edge.attr),
+            vector.len()
+        )));
+    }
+    if vector.is_empty() {
+        return Err(QueryError::Invalid(format!(
+            "vector predicate {} rejects empty vectors",
+            datastreamdb_x::parse_attr(&edge.attr)
+        )));
+    }
+    if vector.iter().any(|value| !value.is_finite()) {
+        return Err(QueryError::Invalid(format!(
+            "vector predicate {} rejects non-finite values",
+            datastreamdb_x::parse_attr(&edge.attr)
+        )));
+    }
+    if definition.index_specs.iter().any(|spec| {
+        spec.options
+            .iter()
+            .find(|option| option.key == "metric")
+            .is_none_or(|option| option.value == "cosine")
+    }) && vector.iter().all(|value| *value == 0.0)
+    {
+        return Err(QueryError::Invalid(format!(
+            "cosine vector predicate {} rejects zero vectors",
+            datastreamdb_x::parse_attr(&edge.attr)
+        )));
+    }
     Ok(())
 }
 

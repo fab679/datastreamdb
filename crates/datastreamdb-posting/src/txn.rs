@@ -381,6 +381,7 @@ impl Txn {
         if commit_ts == 0 {
             return Ok(());
         }
+        let mut deltas = Vec::new();
         let keys: Vec<Vec<u8>> = self.cache.deltas.lock().keys().cloned().collect();
         for key in &keys {
             let data = self
@@ -402,7 +403,10 @@ impl Txn {
             {
                 continue;
             }
-            writer.append_delta(key, commit_ts, &data)?;
+            deltas.push((key.clone(), data));
+        }
+        if !deltas.is_empty() {
+            writer.append_delta_batch(commit_ts, &deltas)?;
         }
         for key in &keys {
             self.engine.memory().flag_rollup(key);

@@ -1,6 +1,10 @@
 //! Executable versions of the embedded tutorials.
 
 #![cfg(feature = "query")]
+#![allow(
+    deprecated,
+    reason = "keeps legacy GraphQL tutorial examples executable"
+)]
 
 use datastreamdb_core::{Instance, InstanceConfig};
 

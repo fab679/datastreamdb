@@ -2,7 +2,7 @@
 //! retrieve/count helpers from `worker/task.go`.
 //!
 //! Delta from Go: rows process sequentially (Go fans out over goroutines);
-//! vector (`similar_to`) searches report [`TaskError::Unsupported`].
+//! exact vector search is handled separately by `vector.rs`.
 
 #![warn(missing_docs)]
 

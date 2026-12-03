@@ -12,7 +12,7 @@ name = "datastreamdb_py"
 crate-type = ["cdylib"]
 
 [dependencies]
-datastreamdb-core.workspace = true
+datastreamdb-core = { workspace = true, features = ["graphql"] }
 pyo3 = { workspace = true, features = ["abi3-py310"] }
 serde_json.workspace = true
 

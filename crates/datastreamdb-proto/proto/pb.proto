@@ -89,6 +89,12 @@ message Result {
   repeated LangList lang_matrix = 6;
   bool list = 7;
   map<string, uint64> vector_metrics = 8;
+  repeated VectorScore vector_scores = 9;
+}
+
+message VectorScore {
+  uint64 uid = 1;
+  double distance = 2;
 }
 
 message Order {
