@@ -192,7 +192,7 @@ envelope example.
 
     ```toml
     [dependencies]
-    datastreamdb-core = "0.2"
+    datastreamdb-core = "0.3"
     serde_json = "1"
     ```
 
@@ -409,7 +409,7 @@ estimate: int @index(int) .
 - Use `datetime` for dates; there is no separate `date` type.
 - RFC3339 literals: `"2026-11-30T17:00:00Z"^^<xs:dateTime>`.
 - Datetime index tokenizers are `year`, `month`, `day`, and `hour` (there is no
-  exact `datetime` tokenizer in 0.2.1).
+  exact `datetime` tokenizer in 0.3.0).
 
 ---
 

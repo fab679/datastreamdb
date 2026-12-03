@@ -6,7 +6,7 @@ Access control is off by default and enabled per alpha with `--acl`.
 
 ```sh
 head -c 32 /dev/urandom > /tmp/hmac-secret
-./target/release/alpha --zero 127.0.0.1:5080 \
+./target/release/alpha --bootstrap --zero 127.0.0.1:5080 \
   --acl 'secret-file=/tmp/hmac-secret; access-ttl=6h; refresh-ttl=30d; jwt-alg=HS256'
 ```
 

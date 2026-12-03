@@ -24,7 +24,8 @@ mutation {
 Runs synchronously and reports `Success` when every group is backed
 up. `destination` is a directory or an `s3://`/`minio://` URL;
 `accessKey`/`secretKey`/`sessionToken` (or `anonymous: true` for
-public buckets) authenticate remote destinations. See
+public buckets) authenticate remote destinations. `forceFull` is accepted but
+currently ignored: a fresh destination already starts a new full chain. See
 [Backups](backups.md).
 
 ## Export

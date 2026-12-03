@@ -338,8 +338,9 @@ Reverse edges work with `~friend` when the predicate has `@reverse`:
 
 ## Recursive queries
 
-`@recurse` walks a predicate repeatedly. Put every predicate in one block;
-nested child blocks are rejected.
+`@recurse` walks a predicate repeatedly. Recursion is query-time only: there is
+nothing to declare in the schema, and `@recurse` never appears there. Put every
+predicate in one block; nested child blocks are rejected.
 
 ```text
 {
@@ -555,6 +556,7 @@ GraphQL execution errors are returned inside the GraphQL response
 - Schema plans are advisory; migrations are checksummed and ordered but do not
   provide rollback or transactional index rebuilds.
 - GraphQL subscriptions are poll-based; no WebSocket transport.
-- `@auth`, `@custom` HTTP/lambda resolvers, and remote schemas are not
-  supported in embedded GraphQL. DQL vector search is available through
+- Embedded GraphQL supports `@auth` (JWT validation plus static and RBAC rule
+  evaluation). `@custom` HTTP/lambda resolvers and remote schemas are not
+  supported. DQL vector search is available through
   `similar_to`, including exact search and opt-in HNSW.

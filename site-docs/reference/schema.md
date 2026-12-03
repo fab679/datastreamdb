@@ -144,11 +144,19 @@ Use the date-part tokenizers you need; there is no exact `datetime` tokenizer.
 
 ```text
 location: geo @index(geo) .
+area: geo @index(geo) .
 ```
 
 ```text
-{ q(func: near(location, [-122.4194, 37.7749], 1000)) { location } }
+{ q(func: near(location, [-122.4194, 37.7749], 1000)) { name } }
+{ q(func: within(location, [[[-122.43,37.76],[-122.41,37.76],[-122.41,37.79],[-122.43,37.76]]])) { name } }
+{ q(func: intersects(location, [[[-122.43,37.76],[-122.41,37.76],[-122.41,37.79],[-122.43,37.76]]])) { name } }
+{ q(func: contains(area, [-122.42, 37.77])) { name } }
 ```
+
+`near` takes a point plus a radius in meters; `within`/`intersects` take a
+polygon; `contains` matches stored polygons containing the point (points never
+contain a point, so that form returns nothing).
 
 ### UID relationships
 
@@ -177,7 +185,7 @@ secret: password .
 ### Vector
 
 ```text
-embedding: float32vector @index(hnsw(metric: "cosine", dimension: "768")) .
+embedding: float32vector @index(hnsw(metric:"cosine", dimension:"768")) .
 ```
 
 The predicate dimension is required and fixed. Vector writes reject
@@ -216,7 +224,10 @@ DQL mutations must set that edge explicitly:
 _:ada <datastreamdb.type> "Person" .
 ```
 
-GraphQL mutations set it automatically.
+GraphQL mutations set it automatically. Reverse fields use angle brackets
+(`<~friend>`; bare `~friend` is rejected), fields need not be pre-declared in
+the schema, and several types may list the same predicate. See
+[predicates and schema](../concepts/schema.md#types) for the full rules.
 
 ## GraphQL type mapping
 

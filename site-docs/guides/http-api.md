@@ -33,7 +33,8 @@ declaration.
 
 - `X-DataStreamDB-AccessJWT`: access token from `/login` (also accepted as
   `X-DataStreamDB-AccessToken`). Without `--acl` every request is open.
-- `X-DataStreamDB-AuthToken`: legacy shared-secret mode.
+- `X-DataStreamDB-AuthToken`: recognized for audit labeling only; it does not
+  authenticate the request.
 
 ## Mutations
 

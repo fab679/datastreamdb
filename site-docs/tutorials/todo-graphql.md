@@ -182,7 +182,7 @@ update it, and query again. The C tab shows the ABI lifecycle; the
 
     ```toml
     [dependencies]
-    datastreamdb-core = "0.2"
+    datastreamdb-core = "0.3"
     serde_json = "1"
     ```
 

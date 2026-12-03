@@ -26,8 +26,10 @@ curl 'localhost:8080/commit?startTs=41'
 ### Conflicts abort
 
 If two transactions write the same key, one commits and the other aborts with
-`aborted: true` and HTTP 409. The aborted transaction writes nothing. Retry it
-against fresh data instead of assuming the write landed.
+`aborted: true` in the response body at HTTP 200. The aborted transaction
+writes nothing. Always check the `aborted` flag (or `extensions.txn.aborted`),
+not the status code, then retry the transaction against fresh data instead of
+assuming the write landed.
 
 ### Best-effort reads
 

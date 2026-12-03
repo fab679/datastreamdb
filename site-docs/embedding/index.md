@@ -31,7 +31,7 @@ If you are new to DataStreamDB, start with the
 | Exact vector search and opt-in HNSW | Yes | Yes |
 | Multiple isolated instances in one process | Yes | N/A |
 | Multi-node Raft, ACL, and namespaces | No | Yes |
-| GraphQL compatibility | Deprecated for new applications | Available in the server |
+| GraphQL compatibility | Deprecated for new applications | Admin GraphQL only (`POST /admin`); no `/graphql` data route |
 | GraphQL subscriptions | Poll-based only | Poll-based only; no WebSocket transport |
 
 !!! note "DQL is the recommended interface"

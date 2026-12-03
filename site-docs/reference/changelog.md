@@ -67,4 +67,4 @@ First packaged release: DataStreamDB ported to Rust.
   and C with `put`/`get`/`delete`/`scan`/`batch`/`flush`.
 - In-memory and persistent (fjall) backends.
 
-See [Limitations](limitations.md) for what 0.1.0 does not do.
+See [Limitations](limitations.md) for what the current release does not do.

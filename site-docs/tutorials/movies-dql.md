@@ -176,7 +176,7 @@ envelope example.
 
     ```toml
     [dependencies]
-    datastreamdb-core = "0.2"
+    datastreamdb-core = "0.3"
     serde_json = "1"
     ```
 

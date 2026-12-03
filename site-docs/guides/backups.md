@@ -20,7 +20,7 @@ mutation {
 ```
 
 Use `anonymous: true` for public buckets. Only HTTP endpoints are
-supported in 0.1.0 (HTTPS needs a rustls build).
+supported in 0.3.0 (HTTPS needs a rustls build).
 
 ## Backup chains
 

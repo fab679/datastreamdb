@@ -86,8 +86,40 @@ edge explicitly; GraphQL mutations set it automatically.
 _:ada <datastreamdb.type> "Person" .
 ```
 
+A node can carry several types; each `datastreamdb.type` edge adds one, and
+`func: type(...)` matches any of them. Type membership uses the
+`datastreamdb.type` predicate — the old `dgraph.type` name stores a plain
+scalar and confers no membership.
+
 Type declarations require **one field per line**. `type Person { name age }` is
-rejected.
+rejected. Three further rules, all enforced by the schema parser:
+
+- **Reverse fields need angle brackets.** Declare the incoming edge as
+  `<~friend>`; a bare `~friend` without brackets is rejected.
+- **Fields need not be pre-declared.** A type may list a predicate that has no
+  schema entry yet; the declaration is still accepted.
+- **Types may share predicates.** The same predicate can appear in any number
+  of type blocks.
+
+```text
+children: [uid] @reverse .
+name: string @index(term) .
+
+type Parent {
+  name
+  children
+}
+
+type Child {
+  name
+  <~children>
+}
+```
+
+Types are declarative only: nothing stops you from writing a node without any
+`datastreamdb.type` edge, or from setting a predicate the node's type does not
+list. Undeclared predicates store schemaless values and stay readable through
+`has(...)`.
 
 ## Altering
 

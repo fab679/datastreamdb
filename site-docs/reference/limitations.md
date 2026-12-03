@@ -8,10 +8,11 @@ What is out of scope or has current constraints:
   applies and explicit drops require confirmation, but do not provide rollback
   or transactional index rebuilds. Review diffs and back up before destructive
   changes; see [schema management](../embedding/queries.md#schema-schemaless-by-default-opt-in-and-evolvable).
-- **Embedded GraphQL scope**: queries, mutations, and poll-based subscriptions.
-  No WebSocket push, `@auth`, `@custom` HTTP/lambda resolvers, or remote
-  schemas. GraphQL APIs are deprecated for the 0.3 transition and planned for
-  removal in 0.4; use DQL for new applications.
+- **Embedded GraphQL scope**: queries, mutations, and poll-based subscriptions,
+  including `@auth` (JWT HS/RS validation plus static and RBAC rule
+  evaluation). No WebSocket push, `@custom` HTTP/lambda resolvers, remote
+  schemas, or JWK fetch. GraphQL APIs are deprecated for the 0.3 transition
+  and planned for removal in 0.4; use DQL for new applications.
 - **Admin epic remainder**: schema/config/user/group mutations,
   drain, shutdown, async backup tasks with task ids,
   all-namespaces export, list-backups.

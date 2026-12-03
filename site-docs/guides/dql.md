@@ -72,11 +72,27 @@ curl -XPOST localhost:8080/query -d '{
 }'
 ```
 
-Root functions include `uid(...)`, `has(pred)`, `eq/le/ge/gt/lt`,
-`between`, `allofterms`/`anyofterms`, `regexp`, `type(...)`,
-`uid_in`, `similar_to`, and geo functions. Filters, facets, pagination
-(`first:`/`offset:`), ordering (`orderasc:`/`orderdesc:`), and
-`@cascade` follow upstream semantics.
+Every root function the engine accepts, with the index it needs (see the
+[DQL function reference](../reference/functions.md) for per-function syntax
+and tested examples):
+
+| Family | Functions | Index required | Notes |
+|---|---|---|---|
+| Identity | `uid(...)`, `has(pred)`, `type(Name)` | none | `type()` matches `datastreamdb.type` edges |
+| Comparison | `eq`, `le`, `ge`, `gt`, `lt`, `between` | `exact`/`int`/`float`/`bool`/`datetime` (`hash`/`sha256` also serve `eq`) | See [index examples](../reference/schema.md#index-examples) |
+| Term | `allofterms`, `anyofterms` | `term` | `allof` intersects, `anyof` unions |
+| Full-text | `alloftext`, `anyoftext` | `fulltext` | Stemming/stop words applied |
+| Fuzzy | `match(pred, "text", distance)` | `trigram` | Levenshtein match, e.g. `match(name, "Ada Lovelace", 4)` |
+| Substring | `regexp(pred, /re/)` | `trigram` | Optional `i` flag for case-insensitive |
+| N-gram | `ngram(pred, ...)` | `ngram` | Query without one fails with `not indexed with type ngram` |
+| Custom | `allof`/`anyof(pred, tokenizer, query)` | custom tokenizer index | Plugin tokenizers only; built-ins are rejected |
+| Vector | `similar_to` | `hnsw(...)` declaration (dimension + metric) | Exact scan by default; positive `ef` opts into approximate HNSW. See [vector search](#vector-search) |
+| Geo | `near`, `within`, `contains`, `intersects` | `geo` | GeoJSON predicates |
+
+Two functions live outside root position: `uid_in` is accepted only inside
+`@filter` (it is rejected at root), and `checkpwd` is a nested field check for
+`password` predicates. Filters, facets, pagination (`first:`/`offset:`),
+ordering (`orderasc:`/`orderdesc:`), and `@cascade` follow upstream semantics.
 
 ### Vector search
 

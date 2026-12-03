@@ -104,6 +104,8 @@ nav:
       - Troubleshooting: guides/troubleshooting.md
   - Reference:
       - DQL schema reference: reference/schema.md
+      - DQL function reference: reference/functions.md
+      - CLI reference: reference/cli.md
       - Architecture: reference/architecture.md
       - Limitations: reference/limitations.md
       - Low-level key/value API: embedding/key-value.md

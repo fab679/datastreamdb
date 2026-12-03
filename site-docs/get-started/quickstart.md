@@ -14,6 +14,11 @@ For a database inside one application, begin with the
 This quickstart uses one zero and one alpha on your machine. It is not a
 production security or high-availability setup.
 
+!!! tip "One-process alternative"
+    `datastreamdb dev --data-dir /tmp/devdata` runs zero and alpha together in
+    a single process on the same loopback ports. Use it when you do not need
+    the two terminals below; every `curl` in this guide works unchanged.
+
 ## 1. Build the server
 
 From the repository root:
@@ -29,7 +34,7 @@ The binaries are written to `target/release/`.
 In the first terminal:
 
 ```sh
-./target/release/zero
+./target/release/zero --bootstrap
 ```
 
 Keep this terminal open.
@@ -40,6 +45,7 @@ In a second terminal:
 
 ```sh
 ./target/release/alpha \
+  --bootstrap \
   --zero 127.0.0.1:5080 \
   --postings /tmp/datastreamdb-postings \
   --wal /tmp/datastreamdb-wal
