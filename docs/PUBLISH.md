@@ -105,7 +105,7 @@ maturin publish
 
 ## Post-release
 
-- Tag `v0.1.0` and push.
+- Push the `vX.Y.Z` tag after the release artifacts are visible in their registries.
 - `cargo xtask check-versions` verifies the lockfile is fresh and
   reports duplicated pins; `--online` also diffs against the
   registry (needs network).

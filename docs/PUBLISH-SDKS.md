@@ -102,7 +102,7 @@ on Linux).
 
 ## 0.3.0 release checklist
 
-- [ ] Rust crates published and visible on crates.io.
+- [x] Rust crates published and visible on crates.io (all 28).
 - [ ] npm and PyPI packages published.
 - [ ] GitHub release `v0.3.0` created; attach the C static library and header.
-- [ ] Tag `v0.3.0` pushed.
+- [x] Tag `v0.3.0` pushed.
