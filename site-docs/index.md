@@ -1,6 +1,6 @@
 ---
 template: home.html
-description: An embeddable graph database for Rust, TypeScript, Python, and C. DQL and GraphQL in-process, or as standalone zero and alpha servers.
+description: A DQL-first graph database for Rust, TypeScript, Python, and C. Embed it in your application or run it as a standalone service.
 hide:
   - navigation
   - toc

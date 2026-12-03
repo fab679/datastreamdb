@@ -2,10 +2,11 @@
 title: Tutorials
 ---
 
-# Tutorials
+# DQL tutorials
 
-Complete, tested walkthroughs. Each tutorial is a standalone page with install
-steps, schema, data, queries, updates, and expected results.
+These end-to-end examples build on the [embedded quickstart](../get-started/embedded-quickstart.md)
+and use DQL to define schema, write data, and query relationships. Each
+tutorial is a standalone walkthrough with setup and expected results.
 
 ## Facets are relationship properties
 
@@ -28,13 +29,20 @@ GraphQL.
 
 ---
 
-## Choose a tutorial
+## Choose a DQL tutorial
 
 - [Movies with DQL](movies-dql.md): people, genres as nodes, relationships, cast facets.
-- [Movies with GraphQL](movies-graphql.md): SDL, nested mutations, relationship queries, updates.
 - [TODO app with DQL](todo-dql.md): projects, tasks, tags, dates, assignment facets.
-- [TODO app with GraphQL](todo-graphql.md): GraphQL project/task mutations and queries.
 - [Orders with numeric facets](orders-dql.md): line-item facets, nested relationships, reverse lookups.
+
+## Legacy GraphQL examples
+
+GraphQL is retained as a deprecated compatibility path and is planned for
+removal in the 0.4 breaking release. Use these examples only when maintaining
+an existing GraphQL application:
+
+- [Movies with GraphQL](movies-graphql.md)
+- [TODO app with GraphQL](todo-graphql.md)
 
 ## How the tutorials are built
 
@@ -43,7 +51,8 @@ install, create an instance, apply the schema, add data, run a query, and print
 the result. The C tab shows the ABI lifecycle and links to the full C guide.
 
 The per-language API is covered in [Embedding](../embedding/index.md); the
-language and type reference is in [DQL and GraphQL](../embedding/queries.md).
+language and type reference is in the
+[embedded DQL reference](../embedding/queries.md).
 
 ## Common gotchas
 
@@ -52,6 +61,6 @@ language and type reference is in [DQL and GraphQL](../embedding/queries.md).
 - Scalar predicates auto-derive; UID relationships, reverse edges, indexes, and
   types need schema.
 - `type(Task)` requires `datastreamdb.type` edges unless the data came from a
-  GraphQL mutation.
-- GraphQL subscriptions are poll-based; see the
-  [DQL and GraphQL reference](../embedding/queries.md).
+  legacy GraphQL mutation.
+- Legacy GraphQL subscriptions are poll-based; see the
+  [GraphQL compatibility guide](../guides/graphql.md).

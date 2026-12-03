@@ -415,4 +415,5 @@ estimate: int @index(int) .
 
 ## Next
 
-See [all tutorials](index.md) and the [DQL & GraphQL reference](../embedding/queries.md).
+See [all tutorials](index.md) and the
+[embedded DQL reference](../embedding/queries.md).

@@ -1,8 +1,9 @@
-# Movie graph walkthrough
+# Standalone movie graph walkthrough
 
-Build a tiny movie database end to end: schema, data, queries, variables,
-backup, and delete. Every command runs against the [Quickstart](quickstart.md)
-cluster and is tested in CI against a local zero and alpha.
+Build a small movie database end to end: schema, data, queries, variables,
+backup, and delete. This guide extends the
+[standalone server quickstart](quickstart.md) and assumes its local zero and
+alpha processes are running.
 
 ## 1. Schema
 

@@ -8,11 +8,11 @@
 
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero__copy">
-        <h1 id="hero-title">A graph database inside your process.</h1>
-        <p class="hero__lede">DQL and GraphQL, embedded in Rust, TypeScript, Python, or C.</p>
+        <h1 id="hero-title">A graph database built around DQL.</h1>
+        <p class="hero__lede">Embed it in Rust, TypeScript, Python, or C, or run it as a standalone service. GraphQL remains only as a legacy compatibility path.</p>
         <div class="hero__actions">
-          <a class="btn btn--primary" href="{{ 'embedding/' | url }}">Start embedded</a>
-          <a class="btn btn--quiet" href="{{ 'get-started/quickstart/' | url }}">Run the servers</a>
+          <a class="btn btn--primary" href="{{ 'get-started/' | url }}">Start here</a>
+          <a class="btn btn--quiet" href="{{ 'get-started/quickstart/' | url }}">Run standalone</a>
         </div>
         <div class="install" aria-label="Rust install command">
           <code>cargo add datastreamdb-core</code>
@@ -31,12 +31,12 @@
             <div class="proc">
               <span class="proc__label">your process</span>
               <div class="app">your app</div>
-              <div class="client">HTTP client</div>
+              <div class="client">DQL API</div>
               <div class="inst">
                 <span class="inst__label">Instance</span>
                 <div class="stack">
-                  <span class="stack__line"><span>DQL</span><span>GraphQL</span></span>
-                  <span class="stack__flow">query/posting/store</span>
+                  <span class="stack__line"><span>DQL</span><span>Instance API</span></span>
+                  <span class="stack__flow">query / posting / storage</span>
                 </div>
               </div>
             </div>
@@ -63,7 +63,7 @@
     <section class="band" aria-labelledby="engine-title">
       <div class="band__head">
         <h2 id="engine-title">One engine, two places to run it</h2>
-        <p>The same schema, query planner, posting store, and GraphQL layer run in both modes. Embedded drops the network, not the engine.</p>
+        <p>Both modes share the graph model and DQL query engine. Embedded drops the network hop; standalone adds server and cluster capabilities.</p>
       </div>
       <dl class="compare">
         <div class="compare__row">
@@ -87,6 +87,7 @@
           <span class="code-block__label">schema</span>
           <pre><code><span class="tok-key">genre</span>: [uid] @reverse .
 <span class="tok-key">acted_in</span>: [uid] @reverse .
+<span class="tok-key">name</span>: string @index(exact) .
 <span class="tok-key">type</span> Movie {
   name
   genre
@@ -146,20 +147,20 @@
       </div>
       <ul class="next">
         <li>
-          <a href="{{ 'get-started/quickstart/' | url }}">Quickstart</a>
-          <span>Zero and alpha, schema, data, query, in five minutes.</span>
+          <a href="{{ 'get-started/embedded-quickstart/' | url }}">Build your first graph</a>
+          <span>Open an instance, write two connected nodes, and query them.</span>
         </li>
         <li>
-          <a href="{{ 'concepts/' | url }}">Concepts</a>
-          <span>Instances, predicates, relationships, transactions, namespaces.</span>
+          <a href="{{ 'concepts/how-it-works/' | url }}">How it works</a>
+          <span>Understand nodes, predicates, indexes, storage, and deployment modes.</span>
         </li>
         <li>
-          <a href="{{ 'tutorials/' | url }}">Tutorials</a>
-          <span>Movies, TODO, and orders, tested end to end.</span>
+          <a href="{{ 'guides/dql/' | url }}">DQL guide</a>
+          <span>Learn schema, mutations, queries, variables, facets, and vectors.</span>
         </li>
         <li>
-          <a href="{{ 'embedding/queries/' | url }}">DQL and GraphQL reference</a>
-          <span>Types, indexes, facets, and poll-based subscriptions.</span>
+          <a href="{{ 'tutorials/' | url }}">DQL tutorials</a>
+          <span>Follow complete movie, TODO, and order examples.</span>
         </li>
       </ul>
     </section>

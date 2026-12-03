@@ -1,6 +1,6 @@
 # Low-level key/value API
 
-Graph applications should use DQL and GraphQL. This page documents the raw
+Graph applications should use DQL. This page documents the raw
 storage methods for hosts that need a plain ordered key/value store.
 
 The key/value surface uses the `default` partition; graph data uses the posting

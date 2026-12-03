@@ -65,4 +65,5 @@ Sharding is per predicate, not per node. A query that traverses `friend` and
 Embedded instances have no zero, no raft, no groups, no tablets, and no
 namespaces. That is the point: one process owns its data. When those features
 become requirements, move to the [standalone servers](../get-started/quickstart.md);
-the DQL and GraphQL surface stays the same.
+the DQL surface stays the same. GraphQL remains a deprecated compatibility
+surface.

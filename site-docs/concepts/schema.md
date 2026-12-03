@@ -99,9 +99,13 @@ the new index is queryable immediately:
 budget: int @index(int) .
 ```
 
-Removing schema is a separate operation. Standalone servers expose
-`drop_attr`, `drop_all`, and the other drop forms through `POST /alter`; embedded
-0.2.1 supports additive alters only (see [Limitations](../reference/limitations.md)).
+Removing schema is separate from patch-style `alter`. Standalone servers expose
+`drop_attr`, `drop_all`, and the other drop forms through `POST /alter`.
+Embedded Rust and language bindings also expose desired-state schema
+diff/apply and explicit, confirmed predicate/type drops; see
+[embedded schema management](../embedding/queries.md#schema-schemaless-by-default-opt-in-and-evolvable).
+Destructive schema changes do not provide rollback or transactional index
+rebuilds, so review the diff and back up first.
 
 ## Where schema lives
 

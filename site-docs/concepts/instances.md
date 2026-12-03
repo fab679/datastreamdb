@@ -60,9 +60,10 @@ console.log(b.dqlQuery('{ q(func: has(name)) { name } }')) // empty
 
 ## Graph API
 
-DQL and GraphQL run against the instance's posting partition, with their own
-schema history, GraphQL SDL, and timestamp metadata. Reopening a directory
-instance restores the data, the schema, and the timestamps together.
+DQL runs against the instance's posting partition, with its schema history and
+timestamp metadata. The deprecated GraphQL compatibility feature stores its
+SDL alongside that state when enabled. Reopening a directory instance restores
+the data and schema together.
 
 The low-level key/value methods (`put`, `get`, `scan`, `batch`) are a separate
 storage API for hosts that need raw ordered storage. They are not part of the

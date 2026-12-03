@@ -12,7 +12,6 @@ exclude_docs: |
 # Kept as a landing page for the pre-0.3 tutorial URL.
 not_in_nav: |
   embedding/tutorials.md
-  embedding/key-value.md
 site_url: https://fab679.github.io/datastreamdb/
 repo_url: https://github.com/fab679/datastreamdb
 repo_name: fab679/datastreamdb
@@ -69,42 +68,47 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Get started:
-      - Quickstart: get-started/quickstart.md
-      - Movie graph walkthrough: get-started/walkthrough.md
-  - Concepts:
+      - Start here: get-started/index.md
+      - Embedded quickstart: get-started/embedded-quickstart.md
+      - Standalone server quickstart: get-started/quickstart.md
+      - Standalone movie walkthrough: get-started/walkthrough.md
+  - Learn the model:
       - Overview: concepts/index.md
-      - Instances: concepts/instances.md
+      - How DataStreamDB works: concepts/how-it-works.md
+      - Instances and persistence: concepts/instances.md
       - Predicates and schema: concepts/schema.md
       - Relationships and facets: concepts/relationships.md
       - Timestamps and transactions: concepts/transactions.md
       - Namespaces and sharding: concepts/namespaces.md
-  - Tutorials:
-      - Overview: tutorials/index.md
-      - Movies with DQL: tutorials/movies-dql.md
-      - Movies with GraphQL: tutorials/movies-graphql.md
-      - TODO with DQL: tutorials/todo-dql.md
-      - TODO with GraphQL: tutorials/todo-graphql.md
-      - Orders with DQL: tutorials/orders-dql.md
-  - Embedding:
+  - Build with DQL:
+      - DQL guide: guides/dql.md
+      - Tutorials: tutorials/index.md
+      - Movies: tutorials/movies-dql.md
+      - TODO app: tutorials/todo-dql.md
+      - Orders: tutorials/orders-dql.md
+      - Shortest path: guides/shortest-path.md
+  - Embed in your application:
       - Overview: embedding/index.md
       - Rust: embedding/rust.md
       - TypeScript: embedding/typescript.md
       - Python: embedding/python.md
       - C: embedding/c.md
-      - DQL and GraphQL reference: embedding/queries.md
-  - Guides:
-      - DQL: guides/dql.md
-      - Shortest path: guides/shortest-path.md
-      - GraphQL: guides/graphql.md
+      - Embedded DQL reference: embedding/queries.md
+  - Run and operate:
+      - Standalone operations: guides/operations.md
       - HTTP API: guides/http-api.md
       - Admin API: guides/admin.md
-      - Security: guides/security.md
       - Backups and export: guides/backups.md
+      - Security: guides/security.md
       - Tenancy: guides/tenancy.md
-      - Operations: guides/operations.md
       - Troubleshooting: guides/troubleshooting.md
   - Reference:
-      - Schema reference: reference/schema.md
+      - DQL schema reference: reference/schema.md
       - Architecture: reference/architecture.md
       - Limitations: reference/limitations.md
+      - Low-level key/value API: embedding/key-value.md
       - Changelog: reference/changelog.md
+  - Legacy GraphQL:
+      - Migration and compatibility: guides/graphql.md
+      - Movies example: tutorials/movies-graphql.md
+      - TODO example: tutorials/todo-graphql.md

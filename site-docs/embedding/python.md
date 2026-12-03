@@ -132,9 +132,12 @@ must be atomic; the engine does not provide compare-and-swap.
 
 - Embedded graph mode is single-node; clustering, ACL, and namespaces require
   the standalone servers.
-- DQL alters are additive/updating; drop operations and upserts are not exposed.
+- `dql_alter` is patch-style; desired-state diff/apply and explicit confirmed
+  predicate/type drops are available. Schema plans are advisory, and
+  destructive changes do not provide rollback or transactional index rebuilds.
 - GraphQL subscriptions are poll-based; WebSocket push is not exposed.
 
-See [DQL and GraphQL](queries.md) for pattern filters, facets, and subscription
-shapes. The separate [low-level key/value API](key-value.md) is available for
-hosts that need raw storage.
+See the [embedded DQL reference](queries.md) for pattern filters and facets,
+and the [GraphQL compatibility guide](../guides/graphql.md) for legacy
+subscription behavior. The separate [low-level key/value API](key-value.md)
+is available for hosts that need raw storage.

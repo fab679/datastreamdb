@@ -43,12 +43,17 @@ int main(void) {
     return 1;
   }
 
-  /* DQL and GraphQL envelopes go here. */
+  /* DQL envelopes go here. Legacy GraphQL methods are deprecated. */
 
   datastreamdb_close(db);
   return 0;
 }
 ```
+
+For machine-readable operation failures, use `datastreamdb_execute_result`.
+Engine-level failures are returned with status `DATASTREAMDB_OK` and an
+`{"ok":false,"error":{"code":"...","message":"..."}}` JSON body. Invalid
+pointers, invalid UTF-8, and caught panics still use non-zero C status codes.
 
 `{}` opens an in-memory instance. Pass
 `{"data_dir":"/var/lib/app/graph-a","tenant":"app"}` for a persistent one.
@@ -139,10 +144,14 @@ if (datastreamdb_execute(db, (const uint8_t *)req, strlen(req),
 
 - Embedded graph mode is single-node; clustering, ACL, and namespaces require
   the standalone servers.
-- DQL alters are additive/updating; drop operations and upserts are not exposed.
+- `dql_alter` is patch-style; the JSON envelope also exposes desired-state
+  diff/apply and explicit confirmed predicate/type drops. Schema plans are
+  advisory, and destructive changes do not provide rollback or transactional
+  index rebuilds.
 - GraphQL subscriptions are poll-based; WebSocket push is not exposed.
 
-See [DQL and GraphQL](queries.md) for pattern filters, facets, and subscription
-shapes. The separate [low-level key/value API](key-value.md) is available for
-hosts that need raw storage. A complete reference consumer lives at
-`bindings/c/smoke.c`.
+See the [embedded DQL reference](queries.md) for pattern filters and facets,
+and the [GraphQL compatibility guide](../guides/graphql.md) for legacy
+subscription behavior. The separate [low-level key/value API](key-value.md)
+is available for hosts that need raw storage. A complete reference consumer
+lives at `bindings/c/smoke.c`.

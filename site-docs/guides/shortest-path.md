@@ -66,8 +66,9 @@ Use an alias and a second block to fetch node properties along the path:
 - Put every traversed predicate in the single `shortest` block; `expand()` is
   rejected inside it.
 - The search stops at the same 1,000,000-edge query budget as `@recurse`.
-- Embedded 0.2.1 has no query variables, so use literal UIDs there. Standalone
-  accepts `uid(var)` endpoints from the variables header.
+- `from` and `to` accept literal UIDs or UID variables created by a `var`
+  query block. Standalone HTTP requests can also bind query variables with the
+  `X-DataStreamDB-Vars` header; see the [HTTP API](http-api.md#query-flags).
 - A missing route returns an empty `_path_`, not an error.
 
 The implementation is Dijkstra for one route and a loopless k-shortest-paths

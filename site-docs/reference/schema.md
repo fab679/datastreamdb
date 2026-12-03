@@ -35,7 +35,7 @@ relationships use `@reverse` instead.
 | `uid` | Reference to another node | none; use `@reverse` | `uid(...)`, `uid_in`, traversal | object type |
 | `password` | Hashed password | none | `checkpwd` | not exposed |
 | `binary` | Raw bytes | none | not queryable in the DQL envelope | not exposed |
-| `float32vector` | Float vector | `hnsw(...)` parses, but the vector engine is a stub in 0.2.1 | not queryable | not exposed |
+| `float32vector` | Float32 vector | `hnsw(...)` declares dimension and metric; exact by default, positive `ef` opts into approximate HNSW | `similar_to` | not exposed |
 | `default` | Auto-derived scalar | depends on the derived type | `has`, derived roots | mapped from the derived type |
 
 There is **no separate `date` type**. Use `datetime` with an RFC3339 value such
@@ -58,7 +58,7 @@ needs a newline (or `#`) before the closing `}`.
 | `password` | plain text; hashed on write | `_:ada <secret> "hunter2" .` |
 | `bigfloat` | `xs:decimal` | `"123.456"^^<xs:decimal>` |
 | `binary` | `xs:base64Binary` | `"hello"^^<xs:base64Binary>` |
-| `float32vector` | `xs:[]float32` | reserved; vector mutations are not available in 0.2.1 |
+| `float32vector` | `xs:[]float32` | `"[0.1,0.2,0.3]"` |
 | `default` | any of the above; type is derived | `"Ada"` |
 
 ```text
@@ -177,12 +177,26 @@ secret: password .
 ### Vector
 
 ```text
-embedding: float32vector @index(hnsw(metric: "cosine")) .
+embedding: float32vector @index(hnsw(metric: "cosine", dimension: "768")) .
 ```
 
-The type and directive parse, but the HNSW engine is a stub in 0.2.1: vector
-mutations and vector search are not available. See
-[Limitations](limitations.md).
+The predicate dimension is required and fixed. Vector writes reject
+dimension-mismatched, empty, non-finite, and (for cosine) zero vectors.
+`similar_to` returns rows in deterministic distance/UID order and includes a
+numeric `distance` field. Supported metrics are `cosine` (distance is
+`1 - cosine_similarity`), `dotproduct` (negative dot product), and `euclidean`
+(Euclidean distance); lower distances rank first. The result count is limited
+to 1,000, and `distance_threshold` is an inclusive maximum distance.
+
+Without `ef`, `similar_to` scans persisted vectors exactly. Supplying a
+positive `ef` opts into the persisted HNSW index, where `ef` controls the
+search breadth and results are approximate. Search applies DQL filters after
+candidate retrieval, so approximate queries may return fewer than the
+requested count. Distance-threshold and UID-constrained queries use exact
+search. HNSW sidecars are stored with posting data, invalidated on vector
+mutations, rebuilt on demand, and included in backup/restore. See
+[the DQL vector-search guide](../guides/dql.md#vector-search) for query
+semantics and filtering behavior.
 
 ## Type definitions
 
@@ -234,4 +248,11 @@ Standalone servers also accept drop forms through `POST /alter`:
 {"drop_all": true}
 ```
 
-Embedded 0.2.1 supports additive alters only.
+For embedded clients, `dql_alter` remains additive/updating. Use
+`dql_schema_diff` to preview a complete desired schema and
+`dql_schema_apply_desired(schema, confirm_changes=true)` to apply it; omitted
+declared predicates are destructive because their data and indexes are
+deleted. Use `dql_drop_predicate` or `dql_drop_type` for explicit confirmed
+drops. Since schema is opt-in, desired-state diffs cannot infer unregistered
+data-only predicates; `dql_drop_predicate` can still remove one by name.
+Back up before destructive changes: these operations do not provide rollback.

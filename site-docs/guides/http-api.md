@@ -17,7 +17,17 @@
 `POST /query?ro=true` takes a read-only lease; `?be=true` reads
 best-effort at the newest assigned timestamp without a lease;
 `?startTs=…` continues an explicit transaction. Variables travel in
-the `X-DataStreamDB-Vars` header as a JSON object.
+the `X-DataStreamDB-Vars` header as a JSON object. Use declared DQL variables
+instead of interpolating application or agent input into the query:
+
+```sh
+curl -XPOST localhost:8080/query \
+  -H 'X-DataStreamDB-Vars: {"$name":"Ada"}' \
+  -d 'query find($name: string!) { q(func: has(name)) @filter(eq(name, $name)) { name } }'
+```
+
+Header values are strings parsed according to the variable type in the DQL
+declaration.
 
 ## Auth headers
 

@@ -1,10 +1,12 @@
 # DQL guide
 
-DQL (the graph query language) over [HTTP](http-api.md): schema in
-`POST /alter`, reads in `POST /query`, writes in `POST /mutate`.
-This page covers the core; the full language follows the upstream
-semantics, and anything in [Limitations](../reference/limitations.md) is not
-implemented.
+DQL is DataStreamDB's language for schema, graph queries, and mutations.
+Examples on this page call a standalone server over
+[HTTP](http-api.md): schema uses `POST /alter`, reads use `POST /query`, and
+writes use `POST /mutate`. The same graph model is available through the
+[embedded API](../embedding/queries.md) when you do not need a server.
+This guide covers common workflows; the
+[schema reference](../reference/schema.md) lists supported types and indexes.
 
 ## Schema
 
@@ -72,9 +74,48 @@ curl -XPOST localhost:8080/query -d '{
 
 Root functions include `uid(...)`, `has(pred)`, `eq/le/ge/gt/lt`,
 `between`, `allofterms`/`anyofterms`, `regexp`, `type(...)`,
-`uid_in`, and geo functions. Filters, facets, pagination
+`uid_in`, `similar_to`, and geo functions. Filters, facets, pagination
 (`first:`/`offset:`), ordering (`orderasc:`/`orderdesc:`), and
 `@cascade` follow upstream semantics.
+
+### Vector search
+
+Declare a fixed dimension on an indexed vector predicate:
+
+```text
+embedding: float32vector @index(hnsw(metric:"cosine", dimension:"768")) .
+```
+
+Write vectors as float arrays. Start with exact search:
+
+```text
+{
+  nearest(func: similar_to(embedding, 10, "[0.1,0.2,...]")) {
+    uid name
+  }
+}
+```
+
+Results include `distance`, ordered ascending by distance then UID. Metrics are
+`cosine` (`1 - cosine_similarity`), `dotproduct` (negative dot product), and
+`euclidean`. The maximum result count is 1,000. By default, search scans
+persisted vector postings exactly (O(N)); optionally set an inclusive maximum
+distance with `distance_threshold`.
+
+To opt into approximate HNSW search, add a positive `ef`:
+
+```text
+{
+  nearest(func: similar_to(embedding, 10, "[0.1,0.2,...]", ef: 64)) {
+    uid name
+  }
+}
+```
+
+HNSW indexes persist with the postings and rebuild after vector mutations.
+Since DQL filters run after approximate candidate retrieval, they may reduce
+the result count; omit `ef` when exact filtered results are required. See
+[vector schema details](../reference/schema.md#vector).
 
 ## Directives
 
@@ -184,12 +225,12 @@ For a language-tagged value, include the tag: `<0x2> <name@es> * .`.
 
 ### Delete every predicate on a node
 
-Dgraph's `S * *` wildcard is **not applied in 0.2.1**. The mutation is accepted
-but leaves the data in place, even on typed nodes. Delete predicates
-individually with `S P *`, or drop the predicate server-side with `alter`.
+`S * *` deletes every outgoing predicate for the subject, including reverse
+edges and index/count entries maintained by those edges. The UID remains
+usable but has no outgoing data.
 
 ```text
-{ delete { <0x2> <name> * . <0x2> <age> * . <0x2> <friend> * . } }
+{ delete { <0x2> * * . } }
 ```
 
 There is no node-delete operation. Removing all of a node's predicates leaves
@@ -197,16 +238,43 @@ an empty node; the UID is not reused.
 
 ### Facets
 
-Facets have no separate delete form. The facet map on an edge is **replaced**
-when the edge is set again:
+There is no dedicated syntax to delete one facet key. Facets on an edge are
+replaced when that same edge is set again, so resend only the facet keys you
+want to keep; setting the edge without facets clears all facets but preserves
+the edge and its reverse:
 
 ```text
-{ set { <0x2> <friend> <0x3> (role="Trinity", billing=2) . } }
+{
+  set {
+    <0x2> <friend> <0x3> (role="Trinity", billing=2) .
+  }
+}
 ```
 
-Omitted facets are removed — setting the same edge with only `role` drops
-`billing`. Setting the edge with no facet map clears all facets while keeping
-the edge. Deleting the edge removes the facets with it.
+Remove just `billing` while keeping the relationship and `role`:
+
+```text
+{
+  set {
+    <0x2> <friend> <0x3> (role="Trinity") .
+  }
+}
+```
+
+Omitted facets are removed. To clear every facet but keep the relationship, set
+the same edge without a facet map:
+
+```text
+{
+  set {
+    <0x2> <friend> <0x3> .
+  }
+}
+```
+
+Deleting the edge removes the relationship and its facets. This replacement
+behavior is the supported workaround; there is no per-key delete operation
+that changes facets in place.
 
 Drop a whole predicate, with all its data, via alter instead:
 

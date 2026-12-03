@@ -2,12 +2,15 @@
 title: Embedding overview
 ---
 
-# Embedding overview
+# Embed DataStreamDB
 
-Every embedding goes through an opaque instance handle. Handles are
-`Send + Sync`; calls may run on any thread. Dropping the last handle
-closes that instance only: backend flush, partition close, file-lock
-release. Graph mutations commit before the call returns.
+Embedding runs the database inside your application. Your process opens an
+`Instance`, calls DQL directly, and owns the instance lifecycle. There is no
+server process or network hop.
+
+If you are new to DataStreamDB, start with the
+[embedded quickstart](../get-started/embedded-quickstart.md) and
+[how it works](../concepts/how-it-works.md).
 
 | Language | Handle | Install |
 |---|---|---|
@@ -16,23 +19,25 @@ release. Graph mutations commit before the call returns.
 | Python | `datastreamdb.Instance` | `pip install datastreamdb` |
 | C | `datastreamdb_handle_t*` | release asset: `libdatastreamdb_ffi.a` + `datastreamdb.h` |
 
-## What 0.2.1 supports
+## Capabilities
 
-| Capability | Embedded 0.2.1 | Standalone servers |
+| Capability | Embedded | Standalone |
 |---|---|---|
-| Open multiple isolated instances in one process | Yes | N/A |
-| DQL relationship/pattern queries | Yes | Yes |
+| DQL queries, relationships, and pattern filters | Yes | Yes |
 | DQL set/delete mutations | Yes | Yes |
-| Additive schema alters | Yes | Yes |
-| GraphQL queries and mutations | Yes | Yes |
-| GraphQL subscriptions | Poll-based | Poll/WebSocket |
-| Multi-node Raft, ACL, namespaces | No | Yes |
+| Optional schema, patch-style alters, and indexes | Yes | Yes |
+| Embedded schema plans, migrations, desired-state applies, confirmed drops | Yes | Direct schema changes via `/alter` |
+| Query variables and guarded upserts | Yes | Yes (guarded query-plus-mutation upserts use gRPC) |
+| Exact vector search and opt-in HNSW | Yes | Yes |
+| Multiple isolated instances in one process | Yes | N/A |
+| Multi-node Raft, ACL, and namespaces | No | Yes |
+| GraphQL compatibility | Deprecated for new applications | Available in the server |
+| GraphQL subscriptions | Poll-based only | Poll-based only; no WebSocket transport |
 
-!!! note "Graph mode is single-node"
-    Embedded DQL/GraphQL runs locally with the same executor as the standalone
-    server. Use the standalone servers for clustering, ACL, namespaces, and
-    WebSocket subscriptions. See [DQL and GraphQL](queries.md) for relationship,
-    pattern, schema, mutation, and subscription examples.
+!!! note "DQL is the recommended interface"
+    New applications should use DQL. GraphQL remains only for transition
+    compatibility and is planned for removal in the 0.4 breaking release.
+    Choose standalone mode if you need clustering, ACL, or namespaces.
 
 ## Configuration
 
@@ -55,79 +60,49 @@ fast on version skew.
 - Use separate instances (and separate directories) for separate tenants or
   applications.
 
-## What you get
+## First steps
 
-Embedded 0.2.1 runs the same graph engine as the standalone servers:
-
-| Capability | Embedded API |
-|---|---|
-| Schema alters, including index rebuilds | `dql_alter` / `dqlAlter` / `dql_alter` |
-| DQL set/delete mutations | `dql_mutate` / `dqlMutate` / `dql_mutate` |
-| DQL relationship and pattern queries | `dql_query` / `dqlQuery` / `dql_query` |
-| GraphQL schema, queries, mutations | `set_graphql_schema`, `graphql` |
-| Poll-based GraphQL subscriptions | `graphql_subscribe` / `graphql_next` |
-
-There is no separate server, port, or network hop. The instance owns the graph
-engine and the storage.
-
-## Quick start
-
-```rust
-use datastreamdb_core::{Instance, InstanceConfig};
-
-let db = Instance::open(InstanceConfig::memory())?;
-
-db.dql_alter(r#"
-name: string @index(exact) .
-friend: [uid] @reverse .
-type Person {
-    name
-    friend
-}
-"#)?;
-
-db.dql_mutate(r#"{
-    set {
-        _:ada <name> "Ada" .
-        _:bob <name> "Bob" .
-        _:ada <friend> _:bob .
-    }
-}"#)?;
-
-let result = db.dql_query(r#"
-    { people(func: eq(name, "Ada")) { name friend { name } } }
-"#)?;
-println!("{result}");
-```
-
-The same calls in TypeScript, Python, and C are on the language pages below.
-For GraphQL, install an SDL with `set_graphql_schema` and send documents to
-`graphql`; see [DQL and GraphQL](queries.md).
+Follow the [embedded quickstart](../get-started/embedded-quickstart.md) for a
+complete Rust example. It opens an instance, declares the minimum schema,
+writes a relationship, and queries it. The same DQL model works in the other
+language bindings.
 
 ## Data model
 
-Data is stored as predicates and nodes, exactly as in standalone mode:
+Data is stored as predicates and nodes, as in standalone mode:
 
 - Scalar predicates auto-derive on first mutation.
-- UID relationships, reverse edges, and indexes need a schema alter. A `type`
-  declaration adds field awareness for expansion/cascade.
-- `type(Name)` selects nodes by `datastreamdb.type`; GraphQL mutations set it
-  automatically.
+- UID relationships, reverse edges, and indexes need a schema alter. A named
+  `type` declaration adds field awareness for expansion/cascade.
+- `type(Name)` selects nodes by `datastreamdb.type`; legacy GraphQL mutations
+  set it automatically, while DQL mutations set the edge explicitly.
 - Facets describe an edge, not a node.
 
+Schema is optional, not a mandatory initialization step. See
+[schema management](queries.md#schema-schemaless-by-default-opt-in-and-evolvable)
+for the patch, migration, and desired-state workflows.
+
 The shared model is explained in [Concepts](../concepts/index.md). The full
-type and tokenizer table is in [DQL and GraphQL](queries.md#supported-types).
+type and tokenizer table is in the
+[embedded DQL reference](queries.md#supported-types).
 
 ## Error handling
 
-Errors are language-native in 0.2.1 — there is no JSON error envelope.
+Direct operation methods keep idiomatic errors. For agents and clients that
+need stable machine-readable errors, use `executeResult` (Node),
+`execute_result` (Python), `execute_result_json` (Rust), or
+`datastreamdb_execute_result` (C). It returns
+`{"ok":true,"result":...}` or
+`{"ok":false,"error":{"code":"...","message":"..."}}`. Error codes are
+`bad_request`, `storage_error`, `query_error`, `schema_error`,
+`posting_error`, and `graphql_error`.
 
 | Binding | Failure surface |
 |---|---|
 | Rust | `Result<_, datastreamdb_core::CoreError>` |
 | TypeScript | thrown `Error` |
 | Python | `RuntimeError` |
-| C | non-zero status code + `datastreamdb_last_error()` |
+| C | non-zero status code + `datastreamdb_last_error()`, or the JSON result envelope |
 
 Common failures:
 
@@ -150,11 +125,11 @@ failure, `4` caught panic.
 
 ## Language guides
 
-- [Rust](rust.md) — `Instance`, DQL and GraphQL, threading, errors.
-- [TypeScript](typescript.md) — `Instance`, DQL and GraphQL, envelope calls.
-- [Python](python.md) — `Instance`, DQL and GraphQL, GIL handling.
-- [C](c.md) — stable ABI, DQL and GraphQL envelopes, buffer ownership.
+- [Rust](rust.md) — `Instance`, DQL, threading, and errors.
+- [TypeScript](typescript.md) — `Instance`, DQL, and JSON results.
+- [Python](python.md) — `Instance`, DQL, and GIL handling.
+- [C](c.md) — stable ABI, DQL request envelopes, and buffer ownership.
 
 The low-level key/value methods (`put`, `get`, `scan`, `batch`) remain available
-for hosts that need raw storage, but graph applications should use DQL and
-GraphQL. They are documented separately in [Low-level key/value](key-value.md).
+for hosts that need raw storage, but graph applications should use DQL. They
+are documented separately in [Low-level key/value](key-value.md).

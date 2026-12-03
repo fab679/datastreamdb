@@ -1,54 +1,107 @@
-# Quickstart (standalone servers)
+# Standalone server quickstart
 
-Start a one-zero, one-alpha cluster, load data, and query it.
+This guide starts a local standalone DataStreamDB service and sends it DQL
+over HTTP. Choose this path when you want a service that clients connect to.
+For a database inside one application, begin with the
+[embedded quickstart](embedded-quickstart.md) instead.
 
-## 1. Build
+## What you will run
+
+- **zero** coordinates cluster metadata and leases.
+- **alpha** serves graph requests and stores the graph data.
+- **HTTP** on `localhost:8080` receives schema, mutation, and query requests.
+
+This quickstart uses one zero and one alpha on your machine. It is not a
+production security or high-availability setup.
+
+## 1. Build the server
+
+From the repository root:
 
 ```sh
 cargo build --release -p datastreamdb-server
 ```
 
-Binaries land in `target/release/`: `zero`, `alpha`, `bulk`, `live`.
+The binaries are written to `target/release/`.
 
-## 2. Start zero + alpha
+## 2. Start zero
 
-```sh
-./target/release/zero > /tmp/zero.log 2>&1 &
-./target/release/alpha --zero 127.0.0.1:5080 \
-  --postings /tmp/datastreamdb-p --wal /tmp/datastreamdb-w > /tmp/alpha.log 2>&1 &
-sleep 5
-curl localhost:8080/health
-```
-
-Defaults bind zero to `127.0.0.1:5080` and alpha to
-`127.0.0.1:7080` (gRPC) plus HTTP on `127.0.0.1:8080`.
-Expect `{"status":"ok",...}` from `/health`.
-
-## 3. Schema, data, query
+In the first terminal:
 
 ```sh
-curl -XPOST localhost:8080/alter -d 'name: string @index(exact) .'
-curl -XPOST 'localhost:8080/mutate?commitNow=true' \
-  -H 'content-type: application/rdf' -d '_:a <name> "Ada" .'
-curl -XPOST localhost:8080/query -d '{ q(func: has(name)) { uid name } }'
+./target/release/zero
 ```
 
-Expect Ada back with a `0x…` uid.
+Keep this terminal open.
 
-## 4. Backups and namespaces
+## 3. Start alpha
+
+In a second terminal:
 
 ```sh
-curl -XPOST localhost:8080/admin -d \
-  '{"query":"mutation { backup(input: {destination: \"/tmp/datastreamdb-bak\"}) { response { code message } } }"}'
-curl -XPOST localhost:8080/admin -d \
-  '{"query":"mutation { addNamespace(input: {}) { namespaceId message } }"}'
+./target/release/alpha \
+  --zero 127.0.0.1:5080 \
+  --postings /tmp/datastreamdb-postings \
+  --wal /tmp/datastreamdb-wal
 ```
 
-See [Admin API](../guides/admin.md), [Backups](../guides/backups.md), and
-[Tenancy](../guides/tenancy.md) for the full surface.
+Keep this terminal open too. Wait for alpha to finish starting, then check its
+HTTP health endpoint:
 
-## Next
+```sh
+curl --fail http://localhost:8080/health
+```
 
-- [HTTP API](../guides/http-api.md) — every endpoint and flag.
-- [Operations](../guides/operations.md) — flags, loaders, ACL, audit, CDC.
-- [Embedding](../embedding/index.md) — skip the servers entirely.
+The response should contain `"status":"ok"`. If it does not, see
+[troubleshooting](../guides/troubleshooting.md).
+
+## 4. Declare the fields you need
+
+In a third terminal, declare an exact index for name lookups and a relationship
+that points from one person to another:
+
+```sh
+curl --fail -X POST http://localhost:8080/alter \
+  -d 'name: string @index(exact) .
+friend: [uid] @reverse .'
+```
+
+Schema is optional for basic scalar writes, but this query needs the `exact`
+index and the `friend` relationship needs a UID predicate. Learn why in
+[Predicates and schema](../concepts/schema.md).
+
+## 5. Write two connected nodes
+
+```sh
+curl --fail -X POST 'http://localhost:8080/mutate?commitNow=true' \
+  -H 'content-type: application/rdf' \
+  -d '_:ada <name> "Ada" .
+_:grace <name> "Grace" .
+_:ada <friend> _:grace .'
+```
+
+The `_:ada` and `_:grace` labels identify new nodes within this mutation.
+DataStreamDB assigns each node a UID and returns the assignments in the
+response. `commitNow=true` makes the write visible before the request returns.
+
+## 6. Query and follow the relationship
+
+```sh
+curl --fail -X POST http://localhost:8080/query \
+  -d '{ people(func: eq(name, "Ada")) { uid name friend { uid name } } }'
+```
+
+The result contains Ada and Grace nested under `friend`. The UIDs are assigned
+by the server, so their values may differ on your machine.
+
+## Stop the local service
+
+Press `Ctrl+C` in the alpha terminal, then in the zero terminal.
+
+## Continue
+
+- Follow the [movie graph walkthrough](walkthrough.md) for a larger example.
+- Learn the DQL request shapes in the [DQL guide](../guides/dql.md).
+- See [backups](../guides/backups.md) before relying on persistent data.
+- Find the [admin API](../guides/admin.md) and
+  [operations guide](../guides/operations.md) for server management.
